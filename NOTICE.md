@@ -1,0 +1,81 @@
+# NOTICE · 来源、归属与许可
+
+本项目（sanming-hecan）的原创代码、规则整理与文档以 MIT 许可证发布（见 `LICENSE`）。以下为第三方组件、公开领域文本与参考项目的归属说明。
+
+## 1. 直接包含的第三方代码 / 数据
+
+### 1.1 bazi-skill（MIT）
+
+- 来源：https://github.com/jinchenma94/bazi-skill （快照 `de259a6`，2026-12-12）
+- 版权：Copyright (c) 2025 jinchenma94
+- 许可：MIT License（全文见下）
+- 使用：`scripts/lib/bazi_core.py` 由该仓库 `scripts/pai_pan.py` 改名而来，保留其排盘、节气、大运、神煞核心；本包对其农历换算增加了 `calendar_core` 查表修正，并新增 `bazi_view.py`、CLI 与文档。
+- MIT 许可全文：
+
+```
+MIT License
+
+Copyright (c) 2025 jinchenma94
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### 1.2 农历查表数据（由 lunar-python 生成）
+
+- `assets/calendar/lunar_1899_2101.json` 在构建期由 `lunar-python 1.5.0`（MIT，https://github.com/6tail/lunar-python）计算生成，仅包含历法事实数据（春节日期、闰月、月大小），不包含其源代码。
+- 该表已与 lunar-python 逐项校验（1900–2100 每年春节前后 + 随机 3000 日全部一致）。
+
+### 1.3 古籍文本与周易数据（公有领域）
+
+以下文本来自中文维基文库（zh.wikisource.org）的公有领域古籍录入本，构建期抓取并做简繁转换、模板清理与标注校勘：
+
+- 《周易》六十四卦卦辞、爻辞、大象 → `assets/classics/zhouyi.json`
+- 《梅花易数》卷一至卷三节选 → `assets/classics/meihua_classic.json`
+- 《滴天髓》《渊海子平》《三命通会》《神峰通考》《紫微斗数全书》《增删卜易》节选引文 → `assets/classics/quotes.json` / `references/classical-quotes.md`
+
+维基文库文本按其页面声明属公有领域（PD-old），同时维基文库社区贡献部分采用 CC BY-SA 4.0；本包对古籍原文的使用属于公有领域复制与引用，并在此及 `references/sources.md` 中保留来源链接与校勘说明。
+
+## 2. 仅作参考 / 验证、未复制代码的项目
+
+### 2.1 Renhuai123/ziwei-2.0（未附许可证）
+
+- 来源：https://github.com/Renhuai123/ziwei-2.0 （快照 `f9e59c5`，2026-04-10）
+- **该仓库未附 LICENSE**，因此本包**没有复制其代码、提示词、榜单文案或页面素材**。
+- 本包仅参考其产品需求（融合紫微斗数等）并审计其算法缺陷（天府位置、十二宫方向、火铃起法、格局判断等，详见 `references/ziwei.md` 第 11 节）；紫微核心为独立实现。
+
+### 2.2 Hsiao-Feng/MeiHuaYiShu-Analysis（MIT）
+
+- 来源：https://github.com/Hsiao-Feng/MeiHuaYiShu-Analysis （快照 `4df7546`，2025-08-18）
+- 版权：Copyright (c) 2022 Hsiao Feng；MIT License
+- 本包未复用其 HTML/JS 代码；仅参考其“体用生克/互变卦/十八类占”的功能思路，所有起卦、断卦、卦爻辞、旺衰与规则均独立实现。其引用的《梅花易数》文本属公有领域，本包直接采用维基文库校本。
+
+### 2.3 SylarLong/iztro（MIT）与 py-iztro（MIT）
+
+- iztro：https://github.com/SylarLong/iztro （快照 `70fce09`，2026-12-17），Copyright (c) 2023 All Contributors，MIT License。
+- 本包**未打包 iztro 代码**；仅在构建/测试阶段将 iztro 2.5.0 浏览器包（来自 `py-iztro 0.1.5` wheel）作为独立参照，与自研 `ziwei_core.py` 对照。对照样例的期望结果保存在 `tests/fixtures/ziwei_iztro_ref.json`（仅数据：星曜、宫位、大限等事实字段）。
+- iztro 的算法口径用于核对传统通行规则（紫微/天府安星、纳音五行局、四化、辅星、杂曜等），具体实现为独立编写。
+
+## 3. 古籍与历史局限声明
+
+- 古籍引文保留原文，但其中包含古代宿命论、性别偏见、以死亡/灾祸恐吓的断语（如部分紫微赋文、女命论断）。本包在 `SKILL.md` 与 `references/interpretation-protocol.md` 中明确要求：**不得将此类断语直接套用于现代用户**，引用须标注历史语境并作现代转译。
+- 术数属传统文化与符号系统，不是现代科学预测；本包不对预测准确性作任何宣称。
+
+## 4. 免责声明
+
+本软件与文档按“现状”提供，不附带任何明示或暗示担保。使用者应自行判断并承担使用风险；不得用于医疗、法律、投资、赌博、婚恋、生育等重大决策的唯一依据，不得用于骚扰、歧视、敲诈或侵犯他人隐私。

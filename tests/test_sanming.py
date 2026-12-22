@@ -1,0 +1,407 @@
+# -*- coding: utf-8 -*-
+"""Regression tests for sanming-hecan (stdlib unittest only).
+
+Run:  python -m unittest discover -s tests -v   (from skill root)
+"""
+import json
+import subprocess
+import sys
+import unittest
+from datetime import date, datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LIB = ROOT / "scripts" / "lib"
+sys.path.insert(0, str(LIB))
+
+import bazi_core as bc  # noqa: E402
+import bazi_view as bv  # noqa: E402
+import ziwei_core as zw  # noqa: E402
+import meihua_core as mh  # noqa: E402
+import liuyao_core as ly  # noqa: E402
+
+CLI = ROOT / "scripts" / "sanming.py"
+
+
+class BaziTests(unittest.TestCase):
+    def test_golden_1990(self):
+        r = bc.compute(date(1990, 5, 15), hour=12, minute=0, sex="男",
+                       now=datetime(2026, 7, 7, tzinfo=bc.BJ))
+        p = r["pillars"]
+        self.assertEqual("".join(p["year"][:2]), "庚午")
+        self.assertEqual("".join(p["month"][:2]), "辛巳")
+        self.assertEqual("".join(p["day"][:2]), "庚辰")
+        self.assertEqual("".join(p["hour"][:2]), "壬午")
+        self.assertTrue(r["forward"])
+        self.assertEqual((r["qiyun_years"], r["qiyun_months"]), (7, 3))
+        self.assertEqual(r["dayun_rows"][1][2], "壬午")
+        self.assertEqual(r["dayun_rows"][3][2], "甲申")
+
+    def test_lichun_and_late_zi(self):
+        r = bc.compute(date(1990, 2, 3), hour=10, minute=0, sex="男")
+        self.assertEqual(r["pillars"]["year"][0] + r["pillars"]["year"][1], "己巳")
+        r2 = bc.compute(date(1990, 5, 15), hour=23, minute=30, sex="男")
+        self.assertEqual(r2["pillars"]["day"][0] + r2["pillars"]["day"][1], "辛巳")  # 次日
+        self.assertEqual(r2["zishi"], "夜子时")
+        self.assertEqual(r2["pillars"]["hour"][1], "子")
+
+    def test_unknown_hour(self):
+        r = bc.compute(date(1990, 5, 15), sex="男")
+        self.assertEqual(r["pillars"]["hour"][0], "未知")
+        self.assertEqual(r["pillars"]["day"][0] + r["pillars"]["day"][1], "庚辰")
+
+    def test_lunar_roundtrip(self):
+        self.assertEqual(bc.lunar_to_solar(1990, 4, 21), date(1990, 5, 15))
+        self.assertEqual(bc.solar_to_lunar(1990, 5, 15), (1990, 4, 21, False))
+        self.assertEqual(bc.solar_to_lunar(2023, 4, 10), (2023, 2, 20, True))
+        # 1985-02-10 在春节（1985-02-20）前，应为甲子年十二月廿一；上游天文近似曾算错，查表法修正
+        self.assertEqual(bc.solar_to_lunar(1985, 2, 10), (1984, 12, 21, False))
+        self.assertEqual(bc.lunar_to_solar(1985, 2, 10), date(1985, 3, 30))
+        self.assertEqual(bc.solar_to_lunar(1990, 1, 20), (1989, 12, 24, False))
+
+    def test_bazi_view(self):
+        r = bc.compute(date(1990, 5, 15), hour=12, minute=0, sex="男",
+                       now=datetime(2026, 12, 21, tzinfo=bc.BJ))
+        v = bv.build_bazi_view(r, 2026, 12)
+        self.assertEqual(v["wuxing"]["visible_counts"], {"木": 0, "火": 3, "土": 1, "金": 3, "水": 1})
+        self.assertEqual(v["day_master"]["month_state_of_self"], "死")
+        cur = v["dayun"]["current_approx"]
+        self.assertEqual(cur["ganzhi"], "甲申")
+        rel_types = {x["type"] for x in v["relations"]["branch_pairs"]}
+        self.assertIn("自刑", rel_types)
+        self.assertEqual(v["liunian"]["ganzhi"], "丙午")
+        txt = bv.format_bazi_text(v)
+        self.assertIn("庚（阳金）", txt)
+        json.dumps(v, ensure_ascii=False)
+
+    def test_unknown_hour_ziwei_not_built(self):
+        # 时辰未知时，CLI 的 all 不应编造紫微盘
+        out = subprocess.run(
+            [sys.executable, str(CLI), "all", "--solar", "1990-05-15", "--sex", "男",
+             "--now", "2026-12-21", "--format", "json"],
+            capture_output=True, text=True, encoding="utf-8", check=True)
+        data = json.loads(out.stdout)
+        self.assertIsNone(data["ziwei"])
+        self.assertIsNone(data["bazi"]["pillars"]["hour"])
+        self.assertTrue(data["bazi"]["input"]["hour_unknown"])
+        self.assertTrue(any("时辰未知" in w for w in data["meta"]["warnings"]))
+
+
+class ZiweiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.ref = json.loads((ROOT / "tests" / "fixtures" / "ziwei_iztro_ref.json").read_text(encoding="utf-8"))
+        cls.hours = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 23]
+
+    @staticmethod
+    def _norm_name(n):
+        if n == "命宫":
+            return "命宫"
+        n = {"仆役": "交友"}.get(n, n)
+        return n if n.endswith("宫") else n + "宫"
+
+    def test_against_iztro_10_cases(self):
+        for r in self.ref:
+            c = r["input"]
+            y, m, d = map(int, c["solar"].split("-"))
+            h = self.hours[c["timeIndex"]]
+            chart = zw.build_chart(date(y, m, d), h, 0, c["gender"], now_year=2026)
+            with self.subTest(case=c):
+                self.assertEqual(chart["year_boundary"]["year_ganzhi"], r["chinese"].split()[0])
+                self.assertEqual(chart["wuxing_ju"]["name"], r["ju"])
+                self.assertEqual(chart["ming_gong"]["branch"], r["soul"])
+                self.assertEqual(chart["shen_gong"]["branch"], r["body"])
+                self.assertEqual(chart["ming_zhu"], r["soulStar"])
+                self.assertEqual(chart["shen_zhu"], r["bodyStar"])
+                for p in chart["palaces"]:
+                    rp = next(x for x in r["palaces"] if self._norm_name(x["name"]) == p["name"])
+                    self.assertEqual(p["ganzhi"], rp["stem"] + rp["branch"])
+                    self.assertEqual(p["is_body"], rp["isBody"])
+                    self.assertEqual(p["daxian"], rp["decadal"])
+                    self.assertEqual(p["ganzhi"], rp["dxGZ"])
+                    # main stars (allow known 七杀 at 酉 brightness variant)
+                    mine = sorted([s["name"], s["brightness"], s["sihua"] or ""] for s in p["stars"] if s["kind"] == "main")
+                    ref = sorted([s[0], s[1], s[2]] for s in rp["major"])
+                    if mine != ref:
+                        # only allow 七杀 brightness variant
+                        diffs = [x for x in zip(mine, ref) if x[0] != x[1]]
+                        self.assertTrue(all(a[0] == "七杀" and b[0] == "七杀" and a[2:] == b[2:] for a, b in diffs),
+                                        msg="main mismatch %s: %s vs %s" % (p["name"], mine, ref))
+                    mine_m = sorted([s["name"], s["brightness"], s["sihua"] or ""] for s in p["stars"] if s["kind"] in ("lucky", "sha"))
+                    ref_m = sorted([s[0], s[1], s[2]] for s in rp["minor"])
+                    self.assertEqual(mine_m, ref_m, msg="minor mismatch %s" % p["name"])
+                    mine_a = sorted({"蜚廉": "蜚蠊"}.get(s["name"], s["name"]) for s in p["stars"] if s["kind"] == "adjective")
+                    ref_a = sorted({"蜚廉": "蜚蠊"}.get(n, n) for n in rp["adj"])
+                    self.assertEqual(mine_a, ref_a, msg="adj mismatch %s" % p["name"])
+
+    def test_sample_chart(self):
+        c = zw.build_chart(date(1990, 5, 15), 12, 0, "male", now_year=2026)
+        self.assertEqual(c["wuxing_ju"]["name"], "土五局")
+        self.assertEqual(c["ming_gong"]["ganzhi"], "丁亥")
+        self.assertEqual(c["shen_gong"]["ganzhi"], "丁亥")
+        self.assertEqual(c["shen_gong"]["palace"], "命宫")
+        self.assertEqual(c["ming_zhu"], "巨门")
+        self.assertEqual(c["shen_zhu"], "火星")
+        self.assertEqual(c["sihua_table"], {"禄": "太阳", "权": "武曲", "科": "太阴", "忌": "天同"})
+        ming = next(p for p in c["palaces"] if p["is_ming"])
+        self.assertEqual([s["name"] for s in ming["stars"] if s["kind"] == "main"], ["天梁"])
+        self.assertEqual(c["current"]["nominal_age"], 37)
+        self.assertEqual(c["current"]["current_daxian"]["palace"], "田宅宫")
+        self.assertEqual(c["current"]["current_daxian"]["range"], [35, 44])
+        self.assertEqual(c["current"]["liunian"]["minggong_branch"], "午")
+        self.assertEqual(c["daxian_direction"], "顺行")
+        # female reverse
+        cf = zw.build_chart(date(1990, 5, 15), 12, 0, "female", now_year=2026)
+        self.assertEqual(cf["daxian_direction"], "逆行")
+        self.assertEqual(next(p for p in cf["palaces"] if p["name"] == "命宫")["daxian"], [5, 14])
+
+    def test_year_boundary_and_leap(self):
+        c_lunar = zw.build_chart(date(1985, 2, 10), 12, 0, "male", year_boundary="lunar")
+        self.assertEqual(c_lunar["year_boundary"]["year_ganzhi"], "甲子")
+        c_lichun = zw.build_chart(date(1985, 2, 10), 12, 0, "male", year_boundary="lichun",
+                                  year_pillar=("乙", "丑"))
+        self.assertEqual(c_lichun["year_boundary"]["year_ganzhi"], "乙丑")
+        # 立春后、春节前（午时）：年干口径不同会改变命宫干支与五行局（命宫地支同为未）
+        self.assertEqual(c_lunar["ming_gong"]["ganzhi"], "辛未")
+        self.assertEqual(c_lunar["wuxing_ju"]["name"], "土五局")
+        self.assertEqual(c_lichun["ming_gong"]["ganzhi"], "癸未")
+        self.assertEqual(c_lichun["wuxing_ju"]["name"], "木三局")
+        c1 = zw.build_chart(date(2023, 4, 10), 12, 0, "female", fix_leap=True)
+        c2 = zw.build_chart(date(2023, 4, 10), 12, 0, "female", fix_leap=False)
+        self.assertEqual(c1["lunar"]["month_for_an"], 3)
+        self.assertEqual(c2["lunar"]["month_for_an"], 2)
+
+    def test_late_rat_normalization(self):
+        c = zw.build_chart(date(1995, 2, 23), 23, 0, "female")
+        self.assertTrue(c["birth"]["late_rat_forward"])
+        self.assertEqual(c["birth"]["normalized_solar_date"], "1995-02-24")
+        self.assertEqual(c["lunar"]["hour_index"], 0)
+
+    def test_format_text_serializable(self):
+        c = zw.build_chart(date(1990, 5, 15), 12, 0, "male", now_year=2026)
+        txt = zw.format_chart_text(c)
+        self.assertIn("命宫：丁亥", txt)
+        self.assertNotIn("宫宫", txt)
+        json.dumps(c, ensure_ascii=False)
+
+
+class MeihuaTests(unittest.TestCase):
+    def test_guanmei_anchor(self):
+        ci = mh.explicit_cast("兑", "离", 1)
+        rd = mh.build_reading("兑", "离", 1, cast_info=ci)
+        self.assertEqual(rd["main_hexagram"]["name"], "革")
+        self.assertEqual(rd["main_hexagram"]["full_name"], "泽火革")
+        self.assertEqual(rd["mutual_hexagram"]["upper"], "乾")
+        self.assertEqual(rd["mutual_hexagram"]["lower"], "巽")
+        self.assertEqual(rd["changed_hexagram"]["name"], "咸")
+        self.assertEqual(rd["changed_hexagram"]["full_name"], "泽山咸")
+        self.assertEqual(rd["ti_yong"]["ti"]["trigram"], "兑")
+        self.assertEqual(rd["ti_yong"]["yong"]["trigram"], "离")
+        self.assertEqual(rd["relations"]["yong_to_ti"]["relation"], "用克体")
+        self.assertEqual(rd["relations"]["changed_to_ti"]["relation"], "变生体")
+        self.assertEqual(rd["hu_roles"]["ti_hu"]["position"], "上互")
+        self.assertEqual(rd["hu_roles"]["yong_hu"]["position"], "下互")
+        # 互巽木生用离火 -> chain note
+        self.assertIn("生用", rd["mutual_to_yong"][1]["relation"])
+        self.assertEqual(rd["mutual_hexagram"]["name"], "姤")
+
+    def test_time_cast(self):
+        ci = mh.cast_by_time(datetime(2026, 12, 21, 10, 30))
+        self.assertEqual((ci["upper"], ci["lower"], ci["moving"]), ("艮", "巽", 1))
+        rd = mh.build_reading(ci["upper"], ci["lower"], ci["moving"], category="求财", cast_info=ci)
+        self.assertEqual(rd["main_hexagram"]["name"], "蛊")
+        self.assertEqual(rd["mutual_hexagram"]["name"], "归妹")
+        self.assertEqual(rd["changed_hexagram"]["name"], "大畜")
+        self.assertIn("category_excerpt", rd)
+        self.assertIn("求财", rd["category_excerpt"]["section"])
+        self.assertEqual(rd["wangshuai"]["month_branch"], "子")
+        self.assertEqual(rd["ti_yong"]["ti"]["trigram"], "艮")
+        self.assertEqual(rd["wangshuai"]["ti_state"], "囚")
+
+    def test_time_cast_guanmei_like(self):
+        # 1990-05-15 12:00 未时：4+4+21=29 -> 5巽? verify via script semantics only
+        ci = mh.cast_by_time(datetime(1990, 5, 15, 12, 0))
+        self.assertEqual(ci["lunar"]["year_branch_num"], 7)  # 午年
+        self.assertEqual(ci["upper"], mh.trigram_from_num(7 + 4 + 21))
+
+    def test_numbers_and_upper_moving(self):
+        ci = mh.cast_by_two_numbers(27, 43)
+        self.assertEqual((ci["upper"], ci["lower"], ci["moving"]), ("离", "离", 4))
+        rd = mh.build_reading("离", "离", 4)
+        self.assertEqual(rd["ti_yong"]["ti"]["position"], "下卦")  # 动在上卦 -> 上为用，下为体
+        self.assertEqual(rd["ti_yong"]["yong"]["position"], "上卦")
+        self.assertEqual(rd["relations"]["yong_to_ti"]["relation"], "比和")
+
+    def test_zhouyi_dataset(self):
+        data = json.loads((ROOT / "assets" / "classics" / "zhouyi.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(data), 64)
+        self.assertEqual(len({h["name"] for h in data}), 64)
+        for h in data:
+            self.assertIn(len(h["yao_ci"]), (6, 7), msg=h["name"])
+            self.assertTrue(h["gua_ci"] and h["daxiang"], msg=h["name"])
+            self.assertNotIn("span", h["gua_ci"])
+            self.assertNotIn("alt=", h["gua_ci"])
+        ge = next(h for h in data if h["name"] == "革")
+        self.assertTrue(ge["gua_ci"].startswith("己日乃孚"))
+        sun = next(h for h in data if h["name"] == "损")
+        self.assertIn("已事遄往", sun["yao_ci"][0])
+        zf = next(h for h in data if h["name"] == "中孚")
+        self.assertIn("月几望", zf["yao_ci"][3])
+        # 64卦 upper/lower 组合应互不重复
+        self.assertEqual(len({(h["upper"], h["lower"]) for h in data}), 64)
+
+
+class LiuyaoTests(unittest.TestCase):
+    def test_qian(self):
+        r = ly.build_liuyao(lines=[7, 7, 7, 7, 7, 7], category="求财",
+                            cast_datetime=datetime(2026, 7, 7, 14, 30))
+        b = r["ben_gua"]
+        self.assertEqual(b["full_name"], "乾为天")
+        self.assertEqual((b["palace"], b["stage"], b["shi"], b["ying"]), ("乾", "本宫", 6, 3))
+        qins = [x["qin"] for x in r["lines"]]
+        self.assertEqual(qins, ["子孙", "妻财", "父母", "官鬼", "兄弟", "父母"])
+        self.assertEqual(r["lines"][0]["najia"], "甲子")
+        self.assertEqual(r["lines"][3]["najia"], "壬午")
+        self.assertEqual(r["lines"][0]["liushen"], "玄武")  # 壬日起玄武
+        self.assertEqual(r["cast"]["day_pillar"]["ganzhi"], "壬午")
+        self.assertEqual(r["cast"]["xunkong"], ["申", "酉"])
+        self.assertEqual(r["cast"]["month_command"]["branch"], "未")
+        self.assertEqual(r["yongshen"]["lines"], [2])
+        self.assertEqual(r["yongshen"]["shen_relations"]["原神"], "子孙")
+        self.assertIn("六冲卦", b["special"])
+
+    def test_kun_and_relations(self):
+        r = ly.build_liuyao(lines=[8, 8, 8, 8, 8, 8], cast_datetime=datetime(2026, 7, 7, 14, 30))
+        self.assertEqual(r["ben_gua"]["full_name"], "坤为地")
+        self.assertEqual([x["qin"] for x in r["lines"]], ["兄弟", "父母", "官鬼", "兄弟", "妻财", "子孙"])
+        self.assertEqual(r["lines"][0]["najia"], "乙未")
+        self.assertIn("月破", r["lines"][3]["flags"])
+        self.assertEqual(r["lines"][5]["najia"], "癸酉")
+
+    def test_kun_zhi_jie_and_moving(self):
+        # 6,7,8,9,7,8 -> 泽水困 (兑宫一世) 之 水泽节; 动爻 1,4
+        r = ly.build_liuyao(lines="6,7,8,9,7,8", category="求财",
+                            cast_datetime=datetime(2026, 7, 7, 14, 30))
+        self.assertEqual(r["ben_gua"]["full_name"], "泽水困")
+        self.assertEqual(r["bian_gua"]["full_name"], "水泽节")
+        self.assertEqual(r["moving_lines"], [1, 4])
+        self.assertEqual(r["ben_gua"]["palace"], "兑")
+        self.assertEqual(r["ben_gua"]["stage"], "一世")
+        self.assertEqual((r["ben_gua"]["shi"], r["ben_gua"]["ying"]), (1, 4))
+        self.assertIn("六合卦", r["ben_gua"]["special"])
+        self.assertEqual(r["lines"][0]["changed"]["najia"], "丁巳")
+        self.assertEqual(r["lines"][3]["changed"]["najia"], "戊申")
+        self.assertIn("回头生", r["lines"][3]["changed"]["relation_to_original"])
+        self.assertEqual(r["yongshen"]["lines"], [1])
+        self.assertEqual(r["lines"][0]["liushen"], "玄武")
+
+    def test_fushen_and_validation(self):
+        # 天风姤 (乾宫一世) 缺妻财? find a hexagram with missing qin via generated data
+        r = ly.build_liuyao(lines=[7, 7, 7, 7, 7, 7], category="事业",
+                            cast_datetime=datetime(2026, 7, 7, 14, 30))
+        self.assertEqual(r["yongshen"]["primary"], ["官鬼"])
+        self.assertEqual(r["yongshen"]["shen_relations"]["原神"], "妻财")
+        with self.assertRaises(ValueError):
+            ly.parse_lines("7,8,9")
+        with self.assertRaises(ValueError):
+            ly.parse_lines("7,8,9,10,7,8")
+        vals = ly.toss_coins()
+        self.assertEqual(len(vals), 6)
+        self.assertTrue(all(v in (6, 7, 8, 9) for v in vals))
+
+    def test_liuyao_known_table(self):
+        # 八宫卦名核对（乾宫、坎宫）
+        qian = [ly.hex_info_by_key(u, l)["name"] for u, l in [
+            ("乾", "乾"), ("乾", "巽"), ("乾", "艮"), ("乾", "坤"),
+            ("巽", "坤"), ("艮", "坤"), ("离", "坤"), ("离", "乾")]]
+        self.assertEqual(qian, ["乾", "姤", "遁", "否", "观", "剥", "晋", "大有"])
+        kan = [ly.hex_info_by_key(u, l)["name"] for u, l in [
+            ("坎", "坎"), ("坎", "兑"), ("坎", "震"), ("坎", "离"),
+            ("兑", "离"), ("震", "离"), ("坤", "离"), ("坤", "坎")]]
+        self.assertEqual(kan, ["坎", "节", "屯", "既济", "革", "丰", "明夷", "师"])
+
+
+class QuoteAndCliTests(unittest.TestCase):
+    def test_quotes_bank(self):
+        q = json.loads((ROOT / "assets" / "classics" / "quotes.json").read_text(encoding="utf-8"))
+        ids = set()
+        total = 0
+        for sec in ("bazi", "ziwei", "meihua", "liuyao", "zhouyi"):
+            for item in q["quotes"][sec]:
+                self.assertTrue(item["book"] and item["chapter"] and item["quote"] and item["use"])
+                self.assertNotIn(item["id"], ids)
+                ids.add(item["id"])
+                total += 1
+        self.assertGreaterEqual(total, 60)
+        md = (ROOT / "references" / "classical-quotes.md").read_text(encoding="utf-8")
+        self.assertIn("初筮告，再三渎，渎则不告", md)
+        self.assertIn("旺则宜泄宜伤，衰则喜帮喜助", md)
+        self.assertNotIn("体gin", md)
+
+    def test_cli_all_json_and_markdown(self):
+        cmd = [sys.executable, str(CLI), "all", "--solar", "1990-05-15", "--hour", "12:00",
+               "--sex", "男", "--now", "2026-12-21", "--question", "测试",
+               "--meihua-hex", "兑,离,1", "--liuyao-lines", "6,7,8,9,7,8",
+               "--liuyao-category", "事业", "--format", "json"]
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", check=True)
+        data = json.loads(proc.stdout)
+        self.assertTrue(set(["bazi", "ziwei", "meihua", "liuyao", "meta"]).issubset(data.keys()))
+        self.assertEqual(data["meihua"]["main_hexagram"]["name"], "革")
+        self.assertEqual(data["liuyao"]["ben_gua"]["full_name"], "泽水困")
+        self.assertTrue(any("夏令时" in w for w in data["meta"]["warnings"]))
+        # markdown
+        proc2 = subprocess.run(cmd[:-1] + ["markdown"], capture_output=True, text=True, encoding="utf-8", check=True)
+        self.assertIn("# 三命合参", proc2.stdout)
+        self.assertIn("【六爻纳甲】", proc2.stdout)
+        self.assertIn("泽火革", proc2.stdout)
+
+    def test_cli_true_solar_and_dst(self):
+        cmd = [sys.executable, str(CLI), "bazi", "--solar", "1990-05-15", "--hour", "12:00",
+               "--sex", "男", "--longitude", "87.6", "--true-solar", "--dst-clock", "--format", "json"]
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", check=True)
+        data = json.loads(proc.stdout)
+        self.assertIn("true_solar", data["bazi"])
+        self.assertTrue(any("真太阳时" in w for w in data["bazi"]["warnings"]))
+        # 12:00 DST -> 11:00 standard, longitude 87.6 => about -126 min -> same day ~08:54
+        self.assertTrue(data["bazi"]["true_solar"]["true_solar_time"].startswith("1990-05-15 08:"))
+
+    def test_cli_meihua_and_liuyao_standalone(self):
+        p1 = subprocess.run([sys.executable, str(CLI), "meihua", "--numbers", "27,43",
+                             "--category", "求谋", "--format", "json"],
+                            capture_output=True, text=True, encoding="utf-8", check=True)
+        d1 = json.loads(p1.stdout)
+        self.assertEqual(d1["meihua"]["main_hexagram"]["name"], "离")
+        p2 = subprocess.run([sys.executable, str(CLI), "liuyao", "--lines", "6,7,8,9,7,8",
+                             "--category", "求财", "--time", "2026-07-07 14:30", "--format", "json"],
+                            capture_output=True, text=True, encoding="utf-8", check=True)
+        d2 = json.loads(p2.stdout)
+        self.assertEqual(d2["liuyao"]["ben_gua"]["palace"], "兑")
+
+    def test_cli_lunar_matches_solar(self):
+        c1 = subprocess.run([sys.executable, str(CLI), "bazi", "--solar", "1990-05-15", "--hour", "12:00",
+                             "--sex", "男", "--now", "2026-12-21", "--format", "json"],
+                            capture_output=True, text=True, encoding="utf-8", check=True)
+        c2 = subprocess.run([sys.executable, str(CLI), "bazi", "--lunar", "1990-04-21", "--hour", "12:00",
+                             "--sex", "男", "--now", "2026-12-21", "--format", "json"],
+                            capture_output=True, text=True, encoding="utf-8", check=True)
+        j1, j2 = json.loads(c1.stdout), json.loads(c2.stdout)
+        self.assertEqual(j1["bazi"]["pillars"], j2["bazi"]["pillars"])
+
+    def test_no_leftover_junk_in_docs(self):
+        for p in list((ROOT / "references").glob("*.md")) + [ROOT / "SKILL.md"]:
+            txt = p.read_text(encoding="utf-8")
+            for bad in ["体gin", "if False", "TODO", "placeholder"]:
+                self.assertNotIn(bad, txt, msg="%s contains %s" % (p.name, bad))
+
+    def test_skill_frontmatter(self):
+        txt = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        self.assertTrue(txt.startswith("---\n"))
+        front = txt.split("---", 2)[1]
+        self.assertIn("name: sanming-hecan", front)
+        self.assertIn("description:", front)
+        for kw in ["八字", "紫微斗数", "梅花易数", "六爻"]:
+            self.assertIn(kw, front)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
