@@ -1,0 +1,182 @@
+# 三命合参（sanming-hecan）· 整合技能 v1.0.0
+
+> 融合**四柱八字 + 紫微斗数 + 梅花易数 + 六爻纳甲**的排盘与综合解读技能。  
+> 只输出可核验的“盘面/卦象事实单”，由 Agent 按 `SKILL.md` 与 `references/` 的古籍规则进行**不迎合、严谨、条件化**的解读。
+
+---
+
+## 1. 这是什么
+
+- 一个标准 Agent Skill（`SKILL.md` + 脚本 + 参考资料 + 测试），可安装到 Claude Code、DeepSeek Harness（DSH）或其他支持 Agent Skills 的环境。
+- **纯 Python 标准库**（Python 3.8+ 即可，无需 pip 安装、无 API Key、无联网调用）；Windows / macOS / Linux 通用。
+- 四个引擎：
+  1. **八字**：定气定朔、立春换年、十二节换月、大运起运/流年、神煞；新增旺相休囚死、藏干根气、刑冲合害、三合三会、大运公历近似时间轴等客观事实。
+  2. **紫微斗数**：三合派通行口径；命身宫、五行局、十四主星、十四辅星（六吉六煞+禄马）、38 杂曜、生年四化、庙旺、大限/小限、流年命宫与流年四化、格局结构识别。
+  3. **梅花易数**：年月日时起卦、两数起卦、物数占、指定卦；主/互/变卦、体用、体之互/用之互、生克链、旺衰、周易卦爻辞、十八类占原文、应期规则。
+  4. **六爻纳甲**：京房八宫、世应、纳甲、六亲、六神、月建日辰、旬空月破、伏神、用神/原神/忌神/仇神、动变回头生克冲合。
+- 解读协议：**不迎合、不恐吓、不编造古籍、不把术数当科学预测**；每条规定都有可核验的古籍引文（`references/classical-quotes.md`，68 条）。
+
+---
+
+## 2. 安装
+
+### 2.1 DeepSeek Harness（本机已安装位置）
+
+将本目录放到：`C:\Users\63061\.dsh\skills\sanming-hecan`（本包已复制一份；重启/新会话后生效）。
+
+### 2.2 Claude Code
+
+```bash
+# 项目级
+mkdir -p .claude/skills
+cp -r sanming-hecan .claude/skills/sanming-hecan
+# 或用户级
+cp -r sanming-hecan ~/.claude/skills/sanming-hecan
+```
+
+### 2.3 其他 Agent Skills 兼容环境
+
+把整个 `sanming-hecan/` 目录放入对应 `skills/` 目录，保持目录结构不变。确保 `python`（或 `python3`）可用。Windows 上如提示 `python` 不存在，把命令中的 `python` 换成 `py -3` 或实际解释器路径。
+
+---
+
+## 3. 快速使用
+
+```bash
+# 综合命盘（八字 + 紫微）
+python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --place 北京 --now 2026-12-21
+
+# 只排八字 / 只排紫微
+python scripts/sanming.py bazi  --solar 1990-05-15 --shichen 午 --sex 男
+python scripts/sanming.py ziwei --solar 1990-05-15 --hour 12:00 --sex 男
+
+# 梅花易数：时间起卦（问事）
+python scripts/sanming.py meihua --time "2026-12-21 10:30" --category 求财 --question "这笔合作能否推进？"
+
+# 梅花易数：两数起卦 / 指定卦
+python scripts/sanming.py meihua --numbers 27,43 --category 求谋
+python scripts/sanming.py meihua --upper 兑 --lower 离 --moving 1 --category 失物
+
+# 六爻：用户掷币结果（自初爻至上爻：6/7/8/9）
+python scripts/sanming.py liuyao --lines "6,7,8,9,7,8" --time "2026-12-21 10:30" \
+  --category 事业 --question "这次跳槽是否合适？"
+
+# 一次跑完（显式给了起卦参数才起卦）；JSON 给 Agent 用
+python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --now 2026-12-21 \
+  --question "……" --meihua-time "2026-12-21 10:30" --meihua-category 求财 \
+  --liuyao-lines "6,7,8,9,7,8" --liuyao-category 事业 --format json --out chart.json
+```
+
+在 Agent 对话中直接说：“帮我排八字和紫微斗数，出生 1990 年 5 月 15 日中午 12 点，男，北京，想看看 2026 年事业和是否适合换工作”，或“我摇了六爻，数字是 6,7,8,9,7,8，问这次面试能否通过”，技能会自动触发。
+
+### 常用选项
+
+| 选项 | 说明 |
+|---|---|
+| `--solar` / `--lunar` + `--leap` | 阳历或农历生日（两者都给时以阳历为准） |
+| `--hour HH:MM` / `--shichen 子..亥` | 钟点或时辰（互斥）；只给子时按早子时处理并警告 |
+| `--sex 男|女` | 必填 |
+| `--longitude` + `--true-solar` | 真太阳时校正（经度差 + 均时差近似，误差约半分钟） |
+| `--dst-clock` | 1986–1991 年中国夏令时期间，若钟点为夏令时则先减 1 小时 |
+| `--now YYYY-MM-DD` | 分析日期（默认当前北京时间）；影响流年、当前大运/大限 |
+| `--deceased-year YYYY` | 已故者：流年只列到该年 |
+| `--ziwei-year lunar|lichun` | 紫微分年口径（默认农历正月初一；可选立春） |
+| `--leap-rule fix|same` | 紫微闰月口径（默认前十五作本月、十六起作下月） |
+| `--format markdown|json` | 输出格式 |
+| `--out FILE` | 写入文件 |
+
+### 退出码
+
+- `0` 成功；`2` 参数错误/缺必要信息（CLI 会在 stderr 说明原因）。不支持的农历年份会报错，不会静默改盘。
+
+---
+
+## 4. 目录结构
+
+```
+sanming-hecan/
+├── SKILL.md                              # Agent 入口：底线、流程、检查清单
+├── README.md
+├── LICENSE                               # MIT（本项目原创部分）
+├── NOTICE.md                             # 上游归属与许可
+├── scripts/
+│   ├── sanming.py                        # 统一 CLI
+│   └── lib/
+│       ├── bazi_core.py                  # 八字排盘内核（基于 bazi-skill MIT，已修复农历）
+│       ├── bazi_view.py                  # 八字事实层（旺衰信号/关系/大运时间轴/流年关系）
+│       ├── calendar_core.py              # 查表农历换算（1899–2101）
+│       ├── ziwei_core.py                 # 紫微斗数（独立重写）
+│       ├── meihua_core.py                # 梅花易数
+│       └── liuyao_core.py                # 六爻纳甲
+├── assets/
+│   ├── calendar/lunar_1899_2101.json     # 农历查表
+│   └── classics/{zhouyi,meihua_classic,quotes}.json
+├── references/
+│   ├── interpretation-protocol.md        # 反迎合、证据分级、冲突处理、输出模板
+│   ├── bazi.md · ziwei.md · meihua.md · liuyao.md
+│   ├── cross-system.md                   # 合参规则
+│   ├── classical-quotes.md               # 68 条古籍引文（可核验）
+│   └── sources.md                        # 版本、校勘、验证与局限
+├── tests/
+│   ├── test_sanming.py                   # 28 项 unittest
+│   └── fixtures/ziwei_iztro_ref.json     # iztro 2.5.0 对照样例
+└── examples/
+    ├── sample_fact_sheet.md              # 示例事实单（由脚本生成）
+    └── sample_interpretation.md          # 示例完整解读（展示反迎合与合参写法）
+```
+
+---
+
+## 5. 测试与验证
+
+```bash
+cd sanming-hecan
+python -m unittest discover -s tests -v
+```
+
+当前结果：**28 项测试全部通过**（仅标准库）。覆盖：
+
+- 八字：1990-05-15 午时男命四柱/顺排/起运/大运；立春换年；晚子时换日；六字（时辰未知）；农历往返；1985-02-10 农历月序修正；2023 闰二月。
+- 紫微：10 组日期/时辰/性别（含晚子时、春节前后、闰月附近）与 iztro 2.5.0 对照命宫/身宫/五行局/十四主星/十四辅星/四化/庙旺/38 杂曜/大限全部通过（仅“七杀在酉”亮度版本异文单列说明）；大限顺逆、流年、格局。
+- 梅花：《观梅占》锚点（泽火革 → 互天风姤 → 变泽山咸）；时间起卦；两数起卦；六十四卦数据完整性；3 处底本异文校正。
+- 六爻：乾/坤纳甲六亲六神世应；泽水困之泽水节（月建、日辰、旬空、月破、动变回头生）；八宫卦名表；参数校验。
+- 引文库：数量、字段完整、无残留坏字符。
+- CLI：`all` JSON/Markdown、真太阳时 + 夏令时、单命令、农历与阳历一致。
+
+> 详细来源、校勘、农历查表验证和已知局限见 `references/sources.md`。
+
+---
+
+## 6. 设计原则（为什么不是“赛博算命”）
+
+1. **事实单与解读分离**：脚本只给盘面/卦象事实与客观关系；不自动输出“吉凶分数”或“你命很好/很差”。所有结论由 Agent 按古籍规则与证据分级写出。
+2. **不迎合**：`references/interpretation-protocol.md` 明确禁语表、反迎合规则、置信度与冲突处理；盘面不利必须直说并给条件与替代路径。
+3. **古籍可核验**：68 条引文全部来自维基文库公有领域校本，标注书名/篇名；周易 64 卦含卦辞、爻辞、大象；梅花 18 类占附原文；不允许编造。
+4. **修正上游硬伤**：紫微原项目天府公式、十二宫方向、火铃起法、格局检测均有误；八字上游农历在个别年份月序错误（如 1985-02-10）；本包全部修正并加测试。
+5. **边界清楚**：不诊断疾病、不预测死亡、不替代法律/投资/婚恋专业意见；不卖“化解”；不鼓励反复占卜。
+
+---
+
+## 7. 已知局限（摘要）
+
+- 术数属传统文化，非科学预测；本包不声称可验证预测未来。
+- 农历查表覆盖 1899–2101；真太阳时近似误差约半分钟；夏令时需要用户说明是否使用 `--dst-clock`。
+- 紫微默认三合派，不含完整飞星/钦天四化、自化、部分中州派差异；庚干四化等有异说。
+- 六爻不自动计算进退神、反吟伏吟、三合局成败、独发独静等高级规则。
+- 梅花外应无法自动计算；应期规则本身不确定，只给候选。
+- 古籍底本为维基文库社区录入本，非纸本学术校勘；正式论文引用请核对权威出版物。
+- 完整清单见 `references/sources.md` 第 4 节。
+
+---
+
+## 8. 许可与致谢
+
+- 本项目原创代码与文档：MIT（见 `LICENSE`）。
+- 八字内核来自 [jinchenma94/bazi-skill](https://github.com/jinchenma94/bazi-skill)（MIT）；体用生克/十八类占功能思路参考 [Hsiao-Feng/MeiHuaYiShu-Analysis](https://github.com/Hsiao-Feng/MeiHuaYiShu-Analysis)（MIT）；紫微算法与 [SylarLong/iztro](https://github.com/SylarLong/iztro)（MIT）公开实现交叉核对；[Renhuai123/ziwei-2.0](https://github.com/Renhuai123/ziwei-2.0)（未附许可证）仅作需求与缺陷审计，未复制其代码或提示词。详见 `NOTICE.md`。
+- 古籍原文来自中文维基文库公有领域文本；农历表由 lunar-python 1.5.0（MIT）在构建期生成并校验。
+
+---
+
+## 9. 免责声明
+
+本技能仅供中国传统文化、古籍文本与术数符号系统的学习、研究与自我反思。输出不构成医疗、心理、法律、投资、赌博、婚恋、生育等专业建议，不得作为重大决策的唯一依据。涉及健康请咨询合格医疗人员，心理危机请寻求专业援助，法律/财务问题请咨询持证专业人士。命理分析仅供参考，人生在于现实条件、自身努力与选择。
