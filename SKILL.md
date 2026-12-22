@@ -38,7 +38,7 @@ description: >
 
 脚本为纯 Python 标准库，路径相对本 skill 目录（以下用 `scripts/…` 表示）。**四柱、大运、紫微星曜、卦象、体用互变、六亲世应一律以脚本 stdout/JSON 为准**，禁止心算或凭记忆改写盘面。
 
-> **先定位技能根目录**：下列命令都在本 `SKILL.md` 所在目录执行（先 `cd` 到该目录，或把 `scripts/sanming.py` 换成其绝对路径）。在 DeepSeek Harness / Cherry Studio 本机，安装位置为 `C:\Users\63061\.dsh\skills\sanming-hecan`。
+> **先定位技能根目录**：下列命令都在本 `SKILL.md` 所在目录执行（先 `cd` 到该目录，或把 `scripts/sanming.py` 换成其绝对路径）。DeepSeek Harness / Cherry Studio 用户通常安装在 `~/.dsh/skills/sanming-hecan`（Windows 为 `%USERPROFILE%\.dsh\skills\sanming-hecan`）。
 
 ### 2.1 综合命盘（八字 + 紫微）
 

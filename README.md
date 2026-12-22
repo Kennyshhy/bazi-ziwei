@@ -2,6 +2,8 @@
 
 > 融合**四柱八字 + 紫微斗数 + 梅花易数 + 六爻纳甲**的排盘与综合解读技能。  
 > 只输出可核验的“盘面/卦象事实单”，由 Agent 按 `SKILL.md` 与 `references/` 的古籍规则进行**不迎合、严谨、条件化**的解读。
+>
+> GitHub 仓库：https://github.com/Kennyshhy/sanming-hecan
 
 ---
 
@@ -20,9 +22,9 @@
 
 ## 2. 安装
 
-### 2.1 DeepSeek Harness（本机已安装位置）
+### 2.1 DeepSeek Harness
 
-将本目录放到：`C:\Users\63061\.dsh\skills\sanming-hecan`（本包已复制一份；重启/新会话后生效）。
+将本目录放到你的 DSH skills 目录，例如 `~/.dsh/skills/sanming-hecan`（Windows 为 `%USERPROFILE%\.dsh\skills\sanming-hecan`）；重启或新会话后生效。
 
 ### 2.2 Claude Code
 
