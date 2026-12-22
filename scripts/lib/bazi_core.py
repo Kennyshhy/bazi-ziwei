@@ -779,11 +779,8 @@ def _lunar_to_solar_astro(ly, lm, ld, leap=False):
 
 
 def solar_to_lunar(y, m, d):
-    """公历 -> 农历（优先使用经核验的查表法 calendar_core；越界时退回天文近似）。"""
-    try:
-        return calendar_core.solar_to_lunar(y, m, d)
-    except ValueError:
-        return _solar_to_lunar_astro(y, m, d)
+    """公历 -> 农历（经核验的查表法 calendar_core；超出表范围抛 ValueError）。"""
+    return calendar_core.solar_to_lunar(y, m, d)
 
 
 def lunar_to_solar(ly, lm, ld, leap=False):

@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -67,6 +68,19 @@ MONTH_STATE = {
     "丑": ("土", "金", "火", "木", "水"), "未": ("土", "金", "火", "木", "水"),
 }
 STATE_NAMES = ["旺", "相", "休", "囚", "死"]
+
+ELEMENT_WINDOWS = {
+    "木": {"season": "春", "branches": ["寅", "卯"],
+           "months": "寅卯月（春季，约农历正/二月）"},
+    "火": {"season": "夏", "branches": ["巳", "午"],
+           "months": "巳午月（夏季，约农历四/五月）"},
+    "土": {"season": "四季月", "branches": ["辰", "戌", "丑", "未"],
+           "months": "辰戌丑未月（季末土旺）"},
+    "金": {"season": "秋", "branches": ["申", "酉"],
+           "months": "申酉月（秋季，约农历七/八月）"},
+    "水": {"season": "冬", "branches": ["亥", "子"],
+           "months": "亥子月（冬季，约农历十/十一月）"},
+}
 
 CATEGORIES = {
     "天时": "天时占第一", "人事": "人事占第二", "家宅": "家宅占第三", "屋舍": "屋舍占第四",
@@ -261,7 +275,144 @@ def relation_to_ti(other_elem, ti_elem, role):
     raise ValueError("invalid elements")
 
 
-def build_reading(upper, lower, moving, question=None, category=None, cast_info=None):
+def _split_external(value):
+    if not value:
+        return []
+    if isinstance(value, (list, tuple)):
+        items = []
+        for value_item in value:
+            items.extend(_split_external(value_item))
+        return items
+    text = str(value).strip()
+    if not text:
+        return []
+    out = []
+    for chunk in re.split(r"[\n；;]+", text):
+        for piece in chunk.split("、"):
+            piece = piece.strip()
+            if piece:
+                out.append(piece)
+    return out
+
+
+def _self_state_note(self_state):
+    if not self_state:
+        return None
+    state = str(self_state).strip()
+    if not state:
+        return None
+    if any(x in state for x in ("走", "行")):
+        adjust = "行/走：事应较速（《占卜总决》‘行则事应速，走则愈速’）"
+    elif "坐" in state:
+        adjust = "坐：事应较迟（《占卜总决》‘坐则事应迟’）"
+    elif "卧" in state:
+        adjust = "卧：事应更迟（《占卜总决》‘卧则愈迟’）"
+    else:
+        adjust = "非典型身态，仅作记录；须以圆机参看。"
+    return {"state": state, "adjustment": adjust}
+
+
+def _yingqi_candidates(rd, cast_info, self_state):
+    """按《梅花易数·占卜克应之诀》生成应期候选（低置信，不保证日期）。"""
+    ti = rd["ti_yong"]["ti"]
+    yong = rd["ti_yong"]["yong"]
+    ti_elem = ti["element"]
+    # 收集用/互/变的五行与生克分数；detail 文本用于区分克体/体生等
+    rels = rd["relations"]
+    sources = []
+    yong_elem = yong["element"]
+    hu_u = rd["mutual_hexagram"]["upper_trigram"]["element"]
+    hu_l = rd["mutual_hexagram"]["lower_trigram"]["element"]
+    ct = rd["changed_hexagram"].get("changed_trigram")
+    changed_elem = TRIGRAMS[ct]["element"] if ct in TRIGRAMS else None
+    sources = [
+        ("用卦", yong_elem, rels["yong_to_ti"]),
+        ("上互", hu_u, rels["hu_upper_to_ti"]),
+        ("下互", hu_l, rels["hu_lower_to_ti"]),
+    ]
+    if changed_elem:
+        sources.append(("变卦", changed_elem, rels["changed_to_ti"]))
+    fav, adverse, neutral = [], [], []
+    for label, elem, rel in sources:
+        score = rel.get("score", 0)
+        item = {"source": label, "element": elem, "relation": rel.get("relation"),
+                "detail": rel.get("detail"), "score": score}
+        if score > 0:
+            fav.append(item)
+        elif score < 0:
+            adverse.append(item)
+        else:
+            neutral.append(item)
+
+    def _windows(items, kind):
+        out = []
+        seen = set()
+        for it in items:
+            elem = it["element"]
+            if elem in seen:
+                continue
+            seen.add(elem)
+            w = ELEMENT_WINDOWS.get(elem, {})
+            out.append({
+                "kind": kind, "elements": [elem], "season": w.get("season"),
+                "month_branches": w.get("branches", []), "months": w.get("months"),
+                "sources": [it["source"] + "：" + str(it.get("relation") or "")],
+                "note": ("生体/比和/体克用之气，可作吉期或推进窗口候选" if kind == "favorable"
+                         else "克体/体生用之气，可作不吉或阻力窗口候选"),
+            })
+        return out
+
+    # 数应：主卦体用数、全卦六卦数和，以及起卦总数（若可计算）
+    ti_num = ti.get("num")
+    yong_num = yong.get("num")
+    nums = []
+    if isinstance(ti_num, int) and isinstance(yong_num, int):
+        nums.append(("体用本卦数（%s%d+%s%d）" % (ti["trigram"], ti_num, yong["trigram"], yong_num),
+                     ti_num + yong_num))
+    hu_nums = []
+    for tri in (rd["mutual_hexagram"]["upper"], rd["mutual_hexagram"]["lower"],
+                rd["changed_hexagram"]["upper"], rd["changed_hexagram"]["lower"]):
+        if tri in TRIGRAMS:
+            hu_nums.append(TRIGRAMS[tri]["num"])
+    if isinstance(ti_num, int) and isinstance(yong_num, int) and len(hu_nums) == 4:
+        nums.append(("全卦六卦数之和（体+用+互上+互下+变上+变下）", ti_num + yong_num + sum(hu_nums)))
+    cast_total = None
+    arith = (cast_info or {}).get("arithmetic") or {}
+    if isinstance(arith.get("lower_sum"), int):
+        cast_total = arith["lower_sum"]
+    elif isinstance((cast_info or {}).get("numbers"), list):
+        cast_total = sum(x for x in cast_info["numbers"] if isinstance(x, int))
+    elif isinstance(arith.get("sum"), int):
+        cast_total = arith["sum"]
+    if cast_total:
+        nums.append(("起卦总数（年月日时/两数/物数之和）", cast_total))
+    number_candidates = []
+    seen_nums = set()
+    for basis, n in nums:
+        if not isinstance(n, int) or n <= 0 or (basis, n) in seen_nums:
+            continue
+        seen_nums.add((basis, n))
+        number_candidates.append({
+            "basis": basis, "number": n,
+            "near_term": "%d日" % n, "mid_term": "%d月" % n, "far_term": "%d年" % n,
+            "note": "《占卜克应之诀》：远以年、近以月、又近以日；须按事之迟速择一，不能三个同时套用。",
+        })
+    self_info = _self_state_note(self_state)
+    return {
+        "method": "《梅花易数·占卜克应之诀》理应与数应",
+        "principle": "吉期候选看生体、比和及体克用之气；不吉/阻力期看克体、体生用之气；数应以全卦之数与起卦总数为候选，远年近月又近日，须审事之迟速。",
+        "favorable_windows": _windows(fav, "favorable"),
+        "adverse_windows": _windows(adverse, "adverse"),
+        "neutral": neutral,
+        "number_candidates": number_candidates,
+        "self_state": self_info,
+        "confidence": "低",
+        "uncertainty": "应期规则本身分歧极大，且须结合事之缓急、己身动静与现场外应；以上只是候选窗口/数字，不是确定日期，不可据此作重大决策。",
+    }
+
+
+def build_reading(upper, lower, moving, question=None, category=None, cast_info=None,
+                  waiying=None, self_state=None):
     """根据上卦、下卦、动爻（1-6）生成完整卦象事实单。"""
     if upper not in TRIGRAMS or lower not in TRIGRAMS:
         raise ValueError("上卦/下卦须为：乾兑离震巽坎艮坤")
@@ -452,6 +603,14 @@ def build_reading(upper, lower, moving, question=None, category=None, cast_info=
             "《周易·蒙》：初筮告，再三渎，渎则不告——同一事不宜反复起卦直到满意。",
         ],
     }
+    waiying_list = _split_external(waiying)
+    reading["external_context"] = {
+        "waiying": waiying_list,
+        "self_state": str(self_state).strip() if self_state else None,
+        "source": "用户提供" if waiying_list else "未提供",
+        "note": "外应（三要十应）须由求测者现场观察提供，本包不自动生成；此处只记录用户提供的外应文本，供解读层按类象与生克参看。",
+    }
+    reading["yingqi"] = _yingqi_candidates(reading, cast_info, self_state)
     return reading
 
 
@@ -540,4 +699,30 @@ def format_reading_text(rd):
     if rd.get("category_excerpt"):
         ce = rd["category_excerpt"]
         out.append("古法【%s】：%s" % (ce.get("section", rd.get("category", "")), ce.get("text", "")))
+    ec = rd.get("external_context")
+    if ec:
+        if ec.get("waiying"):
+            out.append("外应（用户提供，不自动计算）：" + "；".join(ec["waiying"]))
+        else:
+            out.append("外应：未提供（外应须由求测者现场观察，本包不自动计算）")
+        if ec.get("self_state"):
+            out.append("己身动静：%s（%s）" % (
+                ec["self_state"], (_self_state_note(ec["self_state"]) or {}).get("adjustment", "仅记录")))
+    yq = rd.get("yingqi")
+    if yq:
+        out.append("应期候选（低置信，非确定日期；%s）：" % yq.get("method", "梅花克应"))
+        for key, label in (("favorable_windows", "吉期/推进窗口候选"),
+                           ("adverse_windows", "阻力/不吉窗口候选")):
+            for w in yq.get(key, []):
+                out.append("- %s：%s %s（%s；%s）" % (
+                    label, "、".join(w.get("elements", [])), w.get("season") or "",
+                    w.get("months") or "", "；".join(w.get("sources", []))))
+        if yq.get("number_candidates"):
+            out.append("数应候选：" + "；".join(
+                "%s=%d（近%s/中%s/远%s）" % (
+                    c["basis"], c["number"], c["near_term"], c["mid_term"], c["far_term"])
+                for c in yq["number_candidates"]))
+        if yq.get("self_state"):
+            out.append("己身动静调整：" + yq["self_state"]["adjustment"])
+        out.append("应期说明：" + yq.get("uncertainty", ""))
     return "\n".join(out)

@@ -52,7 +52,23 @@ KE = {"木": "土", "土": "水", "水": "火", "火": "金", "金": "木"}
 LIUHE = {frozenset(p) for p in [("子", "丑"), ("寅", "亥"), ("卯", "戌"),
                                  ("辰", "酉"), ("巳", "申"), ("午", "未")]}
 LIUCHONG = {frozenset(p) for p in [("子", "午"), ("丑", "未"), ("寅", "申"),
-                                   ("卯", "酉"), ("辰", "戌"), ("巳", "亥")]}
+                                    ("卯", "酉"), ("辰", "戌"), ("巳", "亥")]}
+# 三合局：三支齐备成局；仅取结构候选，成败还须看动爻、空破、墓合与世用。
+SANHE_GROUPS = [
+    (("申", "子", "辰"), "水局", "水"),
+    (("巳", "酉", "丑"), "金局", "金"),
+    (("寅", "午", "戌"), "火局", "火"),
+    (("亥", "卯", "未"), "木局", "木"),
+]
+# 《增删卜易》通行进神/退神表（动爻化出同五行而地支进退）
+JIN_SHEN = {
+    ("亥", "子"), ("寅", "卯"), ("巳", "午"), ("申", "酉"),
+    ("丑", "辰"), ("辰", "未"), ("未", "戌"), ("戌", "丑"),
+}
+TUI_SHEN = {
+    ("子", "亥"), ("卯", "寅"), ("午", "巳"), ("酉", "申"),
+    ("辰", "丑"), ("未", "辰"), ("戌", "未"), ("丑", "戌"),
+}
 MONTH_STATE = {
     "寅": ("木", "火", "水", "金", "土"), "卯": ("木", "火", "水", "金", "土"),
     "巳": ("火", "土", "木", "水", "金"), "午": ("火", "土", "木", "水", "金"),
@@ -343,9 +359,13 @@ def build_liuyao(question=None, category=None, lines=None, cast_datetime=None,
             if KE.get(elem) == be:
                 changes.append("动化制（化退/受制需合参）")
             if be == elem:
-                changes.append("化伏吟（同五行）")
+                changes.append("化比和（同五行）")
             if bb == branch:
                 changes.append("化伏吟（同支）")
+            if (branch, bb) in JIN_SHEN:
+                changes.append("化进神")
+            if (branch, bb) in TUI_SHEN:
+                changes.append("化退神")
             if frozenset((bb, branch)) in LIUCHONG:
                 changes.append("化回头冲")
             if frozenset((bb, branch)) in LIUHE:
@@ -354,6 +374,8 @@ def build_liuyao(question=None, category=None, lines=None, cast_datetime=None,
                 "qin": six_qin(pal_elem, be), "najia": bgz, "branch": bb, "element": be,
                 "month_state": month_states[be], "flags": line_flags(bb),
                 "relation_to_original": changes,
+                "advance_retreat": "进神" if (branch, bb) in JIN_SHEN else (
+                    "退神" if (branch, bb) in TUI_SHEN else None),
             }
         rows.append(row)
 
@@ -369,6 +391,65 @@ def build_liuyao(question=None, category=None, lines=None, cast_datetime=None,
         special.append("变卦为六冲卦")
     if bian["name"] in LIUHE_HEX:
         special.append("变卦为六合卦")
+
+    # 卦变反吟 / 伏吟（《增删卜易·反伏章第二十五》）：按内外卦纳甲三支比较。
+    # 反吟：变卦三支与本卦三支逐位相冲；伏吟：变卦三支与本卦三支相同。
+    def _tri_branches(tri, upper_half):
+        return [gz[1] for gz in NAJIA[tri][1 if upper_half else 0]]
+
+    fanfu = {"inner": None, "outer": None, "labels": []}
+    half_defs = [
+        ("inner", "内卦", ben["lower"], bian["lower"], False, any(1 <= ln <= 3 for ln in moving_idx)),
+        ("outer", "外卦", ben["upper"], bian["upper"], True, any(4 <= ln <= 6 for ln in moving_idx)),
+    ]
+    for key, label, otri, ctri, upper_half, has_moving in half_defs:
+        if not has_moving:
+            continue
+        ob = _tri_branches(otri, upper_half)
+        cb = _tri_branches(ctri, upper_half)
+        ftype = None
+        if ob == cb:
+            ftype = "伏吟"
+        elif all(frozenset((a, b)) in LIUCHONG for a, b in zip(ob, cb)):
+            ftype = "反吟"
+        if ftype:
+            item = {"half": key, "label": label, "type": ftype,
+                    "original_trigram": otri, "changed_trigram": ctri,
+                    "original_branches": ob, "changed_branches": cb}
+            fanfu[key] = item
+            fanfu["labels"].append(label + ftype)
+            special.append(label + ftype)
+
+    # 独发 / 独静 / 全静 / 全动
+    static_idx = [i + 1 for i in range(6) if (i + 1) not in moving_idx]
+    moving_count = len(moving_idx)
+    if moving_count == 1:
+        mp_type, focus = "独发", moving_idx[0]
+        mp_note = "一爻独发：以唯一动爻为机；须看该爻旺衰、空破、回头生克及其所作用神/世应。"
+    elif moving_count == 5:
+        mp_type, focus = "独静", static_idx[0] if static_idx else None
+        mp_note = "五爻动、一爻独静：以唯一静爻为机；不可只以多动为乱，须看静爻是否得日月、空破及与用神关系。"
+    elif moving_count == 0:
+        mp_type, focus = "六爻安静（全静）", None
+        mp_note = "六爻安静：以世应、用神旺衰与日月冲合为参；静卦不以无动即断无事。"
+    elif moving_count == 6:
+        mp_type, focus = "六爻全动", None
+        mp_note = "六爻全动：变化剧烈，须逐爻看回头生克与变卦，不可只取本卦。"
+    else:
+        mp_type, focus = "多爻动", None
+        mp_note = "多爻动：按用神/原神/忌神取重，并参动爻合冲与变卦。"
+    moving_pattern = {
+        "type": mp_type, "moving_count": moving_count,
+        "moving_lines": list(moving_idx), "static_lines": static_idx,
+        "focus_line": focus, "note": mp_note,
+        "classical_note": "独发/独静为通行取机法；本包未收《增删卜易》该专章原文，故只列结构不作自动吉凶。",
+    }
+    if mp_type in ("独发", "独静"):
+        special.append(mp_type)
+    elif mp_type == "六爻安静（全静）":
+        special.append("六爻安静")
+    elif mp_type == "六爻全动":
+        special.append("六爻全动")
 
     # 伏神：本卦缺少的六亲，从本宫首卦借伏
     present = set(ben_qin)
@@ -424,6 +505,123 @@ def build_liuyao(question=None, category=None, lines=None, cast_datetime=None,
                      "忌神五行": six_qin_element(pal_elem, JI_SHEN[main_qin]),
                      "仇神五行": six_qin_element(pal_elem, CHOU_SHEN[main_qin])}
 
+    # 三合局结构候选（《增删卜易·六合章》取法）：卦内三合、动变三合、日月补凑。
+    # 本层只列结构、动能与空破条件，不自动断“成局必吉/破局必凶”。
+    line_orig_occ = [{
+        "source": "本爻", "line": r["line"], "branch": r["branch"], "qin": r["qin"],
+        "flags": list(r["flags"]), "moving": bool(r["moving"]),
+    } for r in rows]
+    changed_occ = []
+    for r in rows:
+        if r["moving"] and r.get("changed"):
+            ch = r["changed"]
+            changed_occ.append({
+                "source": "动爻变出", "line": r["line"], "branch": ch["branch"],
+                "qin": ch["qin"], "flags": list(ch.get("flags", [])),
+            })
+    shi_row = next((r for r in rows if r["shi"]), None)
+    yong_branch_set = {rows[ln - 1]["branch"] for ln in yong_lines if 1 <= ln <= 6}
+
+    def _occ_for_branch(branch):
+        out = [dict(o) for o in line_orig_occ if o["branch"] == branch]
+        out += [dict(o) for o in changed_occ if o["branch"] == branch]
+        if branch == month_zhi:
+            out.append({"source": "月建", "branch": branch, "qin": None, "flags": []})
+        if branch == day_zhi:
+            out.append({"source": "日辰", "branch": branch, "qin": None, "flags": []})
+        return out
+
+    def _sanhe_conditions(entries):
+        conds = []
+        for ent in entries:
+            for occ in ent["occurrences"]:
+                if occ.get("line") and "旬空" in occ.get("flags", []):
+                    conds.append("第%d爻%s旬空，待填实/冲空" % (occ["line"], occ["branch"]))
+                if occ.get("line") and "月破" in occ.get("flags", []):
+                    conds.append("第%d爻%s月破，待合破/填实" % (occ["line"], occ["branch"]))
+        return list(dict.fromkeys(conds))
+
+    sanhe_candidates = []
+    sanhe_incomplete = []
+    for branches, group_name, group_elem in SANHE_GROUPS:
+        occ_map = {b: _occ_for_branch(b) for b in branches}
+        present = [b for b in branches if occ_map[b]]
+        if len(present) == 3:
+            entries = [{"branch": b, "occurrences": occ_map[b]} for b in branches]
+            orig_all = all(any(o["source"] == "本爻" for o in occ_map[b]) for b in branches)
+            changed_used = any(any(o["source"] == "动爻变出" for o in occ_map[b]) for b in branches)
+            daymonth_used = any(any(o["source"] in ("月建", "日辰") for o in occ_map[b]) for b in branches)
+            # Determine mode by strongest evidence
+            if orig_all:
+                involved = [o for o in line_orig_occ if o["branch"] in branches]
+                moving_in = [o["line"] for o in involved if o.get("moving")]
+                static_in = [o["line"] for o in involved if not o.get("moving")]
+                if not moving_in:
+                    mode, status = "卦内静合", "未成局（卦内三支全静，未见动爻引动）"
+                else:
+                    mode = "卦内三合"
+                    if len(moving_in) == 3:
+                        status = "结构成局（三爻齐动）"
+                    elif len(moving_in) == 2:
+                        status = "结构成局（两动一静；静爻待值日/补凑）"
+                    else:
+                        status = "结构成局（一爻动；余爻须旺相或待值日）"
+                involved_lines = sorted({o["line"] for o in involved})
+                basis = "本卦三爻"
+            elif changed_used:
+                mode, status = "动变三合", "结构成局（动爻变出合局）"
+                involved_lines = sorted({o["line"] for o in (line_orig_occ + changed_occ) if o["branch"] in branches})
+                basis = "本卦与动爻变出"
+            elif daymonth_used:
+                mode, status = "日月补凑", "待成（虚三待用，待日月补凑或值日）"
+                involved_lines = sorted({o["line"] for o in line_orig_occ if o["branch"] in branches})
+                basis = "本卦与日月"
+            else:
+                mode, status = "未知", "待核"
+                involved_lines = []
+                basis = "—"
+            conds = _sanhe_conditions(entries)
+            if conds and not status.startswith("未成局"):
+                status += "；有空破待填实/冲开"
+            shi_in = bool(shi_row and shi_row["branch"] in branches)
+            yong_in = bool(set(branches) & yong_branch_set)
+            rel_shi = None
+            if shi_row:
+                se = ZHI_WX[shi_row["branch"]]
+                if SHENG.get(group_elem) == se:
+                    rel_shi = "局生世"
+                elif KE.get(group_elem) == se:
+                    rel_shi = "局克世"
+                elif SHENG.get(se) == group_elem:
+                    rel_shi = "世生局"
+                elif KE.get(se) == group_elem:
+                    rel_shi = "世克局"
+                elif se == group_elem:
+                    rel_shi = "比和"
+            sanhe_candidates.append({
+                "group": group_name, "element": group_elem, "branches": list(branches),
+                "mode": mode, "status": status, "basis": basis,
+                "involved_lines": involved_lines, "entries": entries,
+                "conditions": conds, "shi_in_group": shi_in, "yong_in_group": yong_in,
+                "shi_relation": rel_shi,
+                "note": "三合结构只列候选；即使成局仍须看用神旺衰、空破、墓绝、世爻在局与否及所问吉凶。",
+            })
+        elif len(present) == 2:
+            missing = [b for b in branches if not occ_map[b]][0]
+            sanhe_incomplete.append({
+                "group": group_name, "element": group_elem, "branches": list(branches),
+                "present": present, "missing": missing,
+                "status": "虚三待用（缺 %s 一支）" % missing,
+                "note": "三合虚三，须待日月/动变补凑；不能仅凭两支即断合局已成。",
+            })
+    sanhe = {
+        "rule": "三合局：申子辰水、巳酉丑金、寅午戌火、亥卯未木；本层列卦内三合、动变三合、日月补凑与虚三待用。",
+        "classical_note": "《增删卜易·六合章》分三合为四：一爻动、两爻动一爻静、内卦初/三爻动变出、外卦四/六爻动变出；又须看世爻是否在局、局生克世、空破墓绝。",
+        "candidates": sanhe_candidates,
+        "incomplete": sanhe_incomplete,
+        "disclaimer": "只作结构候选，不自动判成局吉凶；三合成败与应期须由解读层结合用神与日月旺衰判断。",
+    }
+
     # 卦爻辞
     def yao_for(info, ln):
         return info["yao_ci"][ln - 1] if 1 <= ln <= len(info["yao_ci"]) else None
@@ -469,10 +667,13 @@ def build_liuyao(question=None, category=None, lines=None, cast_datetime=None,
         },
         "fushen": fushen,
         "moving_yao": moving_yao,
+        "moving_pattern": moving_pattern,
+        "fanfu": fanfu,
+        "sanhe": sanhe,
         "notes": [
             "用神多现时，取持世、动爻、临月日、不空不破者，或按所问之人取用，不可机械取一爻。",
             "月建、日辰为六爻旺衰与生杀之权；旬空、月破、日冲须结合旺衰动静判断，不可见空即断无。",
-            "本模块不自动判吉凶；须按用神旺衰、原神忌神、动变生克、世应关系与爻辞综合论断。",
+            "本模块不自动判吉凶；须按用神旺衰、原神忌神、动变生克、世应关系、反吟伏吟、三合成败、独发独静与爻辞综合论断。",
         ],
     }
     return res
@@ -494,6 +695,24 @@ def format_liuyao_text(res):
     out.append("卦辞：%s" % b["gua_ci"])
     bg = res["bian_gua"]
     out.append("变卦：%s（%s宫·%s）" % (bg["full_name"], bg["palace"], bg["stage"]))
+    mp = res.get("moving_pattern")
+    if mp:
+        out.append("动爻格局：%s（动%d爻、静%d爻%s）%s%s" % (
+            mp["type"], mp["moving_count"], len(mp.get("static_lines", [])),
+            ("；取机第%d爻" % mp["focus_line"]) if mp.get("focus_line") else "",
+            "；" if mp.get("note") else "", mp.get("note", "")))
+    ff = res.get("fanfu")
+    if ff and ff.get("labels"):
+        details = []
+        for key in ("inner", "outer"):
+            it = ff.get(key)
+            if it:
+                details.append("%s%s（%s→%s，纳甲%s→%s）" % (
+                    it["label"], it["type"], it["original_trigram"], it["changed_trigram"],
+                    "".join(it["original_branches"]), "".join(it["changed_branches"])))
+        out.append("反吟伏吟：" + "；".join(details) + "（单爻化回头冲另列）")
+    else:
+        out.append("反吟伏吟：未见卦变反吟/伏吟（单爻化回头冲另列）")
     out.append("爻位（自初至上）：")
     for r in res["lines"]:
         marks = []
@@ -521,6 +740,23 @@ def format_liuyao_text(res):
     if sr:
         out.append("原神忌神仇神（以%s为用）：原神%s（%s），忌神%s（%s），仇神%s（%s）" % (
             sr["用神六亲"], sr["原神"], sr["原神五行"], sr["忌神"], sr["忌神五行"], sr["仇神"], sr["仇神五行"]))
+    sh = res.get("sanhe")
+    if sh:
+        if sh.get("candidates"):
+            for c in sh["candidates"]:
+                extra = []
+                if c.get("shi_in_group"): extra.append("世在局")
+                if c.get("yong_in_group"): extra.append("用神在局")
+                if c.get("shi_relation"): extra.append(c["shi_relation"])
+                if c.get("conditions"): extra.append("；".join(c["conditions"]))
+                out.append("三合候选：%s（%s）%s；爻位[%s]%s" % (
+                    c["group"], c["mode"], c["status"],
+                    "、".join("第%d爻" % x for x in c.get("involved_lines", [])) or "—",
+                    ("；" + "、".join(extra)) if extra else ""))
+        else:
+            out.append("三合候选：未见完整三合局")
+        if sh.get("incomplete"):
+            out.append("虚三待用：" + "；".join("%s缺%s" % (x["group"], x["missing"]) for x in sh["incomplete"]))
     if res["moving_yao"]:
         out.append("动爻爻辞：")
         for m in res["moving_yao"]:

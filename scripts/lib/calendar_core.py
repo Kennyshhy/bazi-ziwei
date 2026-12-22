@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """Verified lunar <-> solar conversion, pure stdlib.
 
-The table in assets/calendar/lunar_1899_2101.json was generated at build time
-from lunar-python 1.5.0 (MIT) and stores, for every lunar year 1899-2101:
+The table in assets/calendar/lunar_1500_2500.json was generated at build time
+from lunar-python 1.5.0 (MIT) and stores, for every lunar year 1499-2501
+(primary coverage 1500-2500; adjacent years cover Gregorian year boundaries):
   - cny: Gregorian date of lunar new year (正月初一)
   - leap: leap month number (0 if none)
   - months: [[signed_month_number, day_count], ...]; negative = leap month
@@ -15,10 +16,11 @@ deterministic across Python versions and platforms.
 from __future__ import annotations
 
 import json
+from bisect import bisect_right
 from datetime import date, timedelta
 from pathlib import Path
 
-_CAL_PATH = Path(__file__).resolve().parent.parent.parent / "assets" / "calendar" / "lunar_1899_2101.json"
+_CAL_PATH = Path(__file__).resolve().parent.parent.parent / "assets" / "calendar" / "lunar_1500_2500.json"
 _TABLE = None
 
 LUNAR_DAY_NAMES = {
@@ -42,23 +44,28 @@ def _load():
             y = int(ys)
             cny = tuple(int(x) for x in v["cny"].split("-"))
             years[y] = {"cny": date(*cny), "leap": v["leap"], "months": v["months"]}
-        _TABLE = {"years": years, "first": min(years), "last": max(years)}
+        ordered = sorted(years)
+        _TABLE = {
+            "years": years, "first": ordered[0], "last": ordered[-1],
+            "ordered": ordered, "cnys": [years[y]["cny"] for y in ordered],
+        }
     return _TABLE
 
 
 def solar_to_lunar(y, m, d):
-    """公历日 -> (农历年, 月, 日, 是否闰月)。表范围：1899-02-10 至 2101-01-28。"""
+    """公历日 -> (农历年, 月, 日, 是否闰月)。
+
+    主覆盖农历 1500-2500（公历约 1500-01-31 至 2501 年初）；
+    表内另含 1499/2501，用于春节前后的跨年公历日期。
+    """
     target = date(y, m, d)
     tbl = _load()
     years = tbl["years"]
-    ly = None
-    for yy in range(tbl["first"], tbl["last"] + 1):
-        if years[yy]["cny"] <= target:
-            ly = yy
-        else:
-            break
-    if ly is None:
-        raise ValueError("无法把 %04d-%02d-%02d 换成农历（早于 1899 年正月初一）" % (y, m, d))
+    idx = bisect_right(tbl["cnys"], target) - 1
+    if idx < 0:
+        raise ValueError("无法把 %04d-%02d-%02d 换成农历（早于 %d 年正月初一）" % (
+            y, m, d, tbl["first"]))
+    ly = tbl["ordered"][idx]
     info = years[ly]
     # 必须在下一年春节前；最后一年无下一年数据时按 13 个月上限估计
     if ly < tbl["last"]:
@@ -67,7 +74,8 @@ def solar_to_lunar(y, m, d):
         total_days = sum(days for _, days in info["months"])
         nxt = info["cny"] + timedelta(days=total_days)
         if target >= nxt:
-            raise ValueError("无法把 %04d-%02d-%02d 换成农历（超出推算范围）" % (y, m, d))
+            raise ValueError("无法把 %04d-%02d-%02d 换成农历（晚于 %d 年正月初一前）" % (
+                y, m, d, tbl["last"] + 1))
     offset = (target - info["cny"]).days
     for num, days in info["months"]:
         if offset < days:

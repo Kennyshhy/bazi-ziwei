@@ -33,7 +33,7 @@ import ziwei_core as zw  # noqa: E402
 import meihua_core as mh  # noqa: E402
 import liuyao_core as ly  # noqa: E402
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 ZHI = "子丑寅卯辰巳午未申酉戌亥"
 SHICHEN_MID = {"子": 0, "丑": 2, "寅": 4, "卯": 6, "辰": 8, "巳": 10,
                "午": 12, "未": 14, "申": 16, "酉": 18, "戌": 20, "亥": 22}
@@ -121,20 +121,69 @@ def default_now():
     return datetime.now(bc.BJ).replace(tzinfo=None)
 
 
-def equation_of_time_minutes(d):
-    n = d.timetuple().tm_yday
-    b = 2 * math.pi * (n - 81) / 364.0
-    return 9.87 * math.sin(2 * b) - 7.53 * math.cos(b) - 1.5 * math.sin(b)
+def equation_of_time_minutes(dt):
+    """均时差（视太阳时 - 平太阳时，分钟）。
+
+    采用 NOAA/Meeus 低精度太阳坐标公式（太阳平黄经、平近点角、轨道离心率、
+    黄赤交角与章动修正），典型误差约数秒。仍未计入海拔、大气折射与记录误差。
+    """
+    if isinstance(dt, date) and not isinstance(dt, datetime):
+        dt = datetime(dt.year, dt.month, dt.day, 12, 0)
+    # 输入按北京时间（UTC+8）钟表时刻处理；均时差按同一物理瞬间的 UTC 求值。
+    utc = dt - timedelta(hours=8)
+    y, m = utc.year, utc.month
+    day = utc.day
+    a = (14 - m) // 12
+    yy = y + 4800 - a
+    mm = m + 12 * a - 3
+    jdn = day + (153 * mm + 2) // 5 + 365 * yy + yy // 4 - yy // 100 + yy // 400 - 32045
+    frac = (utc.hour - 12) / 24.0 + utc.minute / 1440.0 + utc.second / 86400.0
+    jd = jdn + frac
+    t = (jd - 2451545.0) / 36525.0
+    rad = math.radians
+    l0 = (280.46646 + t * (36000.76983 + t * 0.0003032)) % 360.0
+    m_anom = 357.52911 + t * (35999.05029 - 0.0001537 * t)
+    e = 0.016708634 - t * (0.000042037 + 0.0000001267 * t)
+    m_rad = rad(m_anom)
+    c = (math.sin(m_rad) * (1.914602 - t * (0.004817 + 0.000014 * t))
+         + math.sin(2 * m_rad) * (0.019993 - 0.000101 * t)
+         + math.sin(3 * m_rad) * 0.000289)
+    true_long = l0 + c
+    omega = 125.04 - 1934.136 * t
+    # 视黄经的低精度章动修正不参与均时差主式，此处仅保留轨道/交角项。
+    eps0 = 23.0 + (26.0 + (21.448 - t * (46.815 + t * (0.00059 - t * 0.001813))) / 60.0) / 60.0
+    eps = eps0 + 0.00256 * math.cos(rad(omega))
+    y_var = math.tan(rad(eps / 2.0)) ** 2
+    l0_rad = rad(l0)
+    e_time = 4.0 * math.degrees(
+        y_var * math.sin(2 * l0_rad)
+        - 2 * e * math.sin(m_rad)
+        + 4 * e * y_var * math.sin(m_rad) * math.cos(2 * l0_rad)
+        - 0.5 * y_var * y_var * math.sin(4 * l0_rad)
+        - 1.25 * e * e * math.sin(2 * m_rad)
+    )
+    return e_time
 
 
 def true_solar_datetime(dt, longitude):
-    """北京时间 + 经度差 + 均时差（近似 NOAA 公式，误差约半分钟）。"""
-    offset = (longitude - 120.0) * 4.0 + equation_of_time_minutes(dt)
-    adj = dt + timedelta(minutes=round(offset))
-    return adj, {"longitude": longitude, "offset_minutes": round(offset, 1),
-                 "equation_of_time_minutes": round(equation_of_time_minutes(dt), 1),
-                 "clock_time": dt.strftime("%Y-%m-%d %H:%M"),
-                 "true_solar_time": adj.strftime("%Y-%m-%d %H:%M")}
+    """北京时间（UTC+8 标准时）+ 经度差 + 均时差，换算真太阳时。
+
+    均时差用 NOAA/Meeus 低精度太阳坐标公式，典型误差约数秒；保留秒精度，
+    避免旧版取整到分钟造成的额外误差。
+    """
+    eot = equation_of_time_minutes(dt)
+    offset_min = (longitude - 120.0) * 4.0 + eot
+    adj = dt + timedelta(seconds=round(offset_min * 60.0))
+    return adj, {
+        "longitude": longitude,
+        "offset_minutes": round(offset_min, 3),
+        "offset_seconds": round(offset_min * 60.0, 1),
+        "equation_of_time_minutes": round(eot, 3),
+        "equation_of_time_seconds": round(eot * 60.0, 1),
+        "clock_time": dt.strftime("%Y-%m-%d %H:%M"),
+        "true_solar_time": adj.strftime("%Y-%m-%d %H:%M:%S"),
+        "method": "NOAA/Meeus 太阳坐标公式（经度差+均时差，秒级）；不含海拔、大气折射与记录误差",
+    }
 
 
 CHINA_DST_RANGES = {
@@ -144,10 +193,21 @@ CHINA_DST_RANGES = {
 
 
 def in_china_dst(d):
-    rng = CHINA_DST_RANGES.get(d.year)
+    """中国 1986–1991 夏令时区间。接受 date 或 datetime；边界日 02:00 近似处理。"""
+    date_only = d.date() if isinstance(d, datetime) else d
+    rng = CHINA_DST_RANGES.get(date_only.year)
     if not rng:
         return False
-    return (d.month, d.day) >= rng[0] and (d.month, d.day) <= rng[1]
+    md = (date_only.month, date_only.day)
+    if md < rng[0] or md > rng[1]:
+        return False
+    if isinstance(d, datetime):
+        # 起日 02:00 开始，止日 02:00 结束（边界附近钟表有重复/缺失，另作提示）
+        if md == rng[0] and (d.hour, d.minute) < (2, 0):
+            return False
+        if md == rng[1] and (d.hour, d.minute) >= (2, 0):
+            return False
+    return True
 
 
 def resolve_birth(args, parser):
@@ -197,21 +257,58 @@ def resolve_birth(args, parser):
         notes.append("时辰未知：八字只排年月日六字，不推时柱、不排紫微斗数。")
 
     dt = datetime(sd.year, sd.month, sd.day, hour if hour is not None else 12, minute)
-    if in_china_dst(sd):
-        if getattr(args, "dst_clock", False):
+    dst_policy = getattr(args, "dst_policy", "auto") or "auto"
+    if getattr(args, "dst_clock", False):
+        if dst_policy not in ("auto", "clock"):
+            parser.error("--dst-clock 与 --dst-policy %s 不能同时使用" % dst_policy)
+        dst_policy = "clock"
+    dst_info = {
+        "policy": dst_policy, "in_period": False, "applied": False,
+        "original_datetime": dt.strftime("%Y-%m-%d %H:%M"),
+    }
+    if in_china_dst(dt):
+        rng = CHINA_DST_RANGES.get(sd.year)
+        dst_info["in_period"] = True
+        dst_info["period"] = "%d-%02d-%02d 至 %d-%02d-%02d" % (sd.year, rng[0][0], rng[0][1], sd.year, rng[1][0], rng[1][1])
+        boundary = (sd.month, sd.day) in (rng[0], rng[1])
+        if dst_policy in ("auto", "clock"):
+            before = dt
             dt = dt - timedelta(hours=1)
-            notes.append("出生日期处于中国 1986–1991 年夏令时期间，已按 --dst-clock 将钟表时间减去 1 小时；换算后为 %s。" % dt.strftime("%Y-%m-%d %H:%M"))
+            dst_info.update({
+                "applied": True, "original_datetime": before.strftime("%Y-%m-%d %H:%M"),
+                "effective_datetime": dt.strftime("%Y-%m-%d %H:%M"),
+                "mode": "默认自动将钟表时间减1小时（--dst-policy auto）" if dst_policy == "auto" else "--dst-clock / --dst-policy clock 减1小时",
+            })
+            notes.append(
+                "出生日期处于中国 1986–1991 年夏令时期间（%s 起止）。已按 --dst-policy %s 以“钟表时间为夏令时”减 1 小时换算为标准时间：%s → %s；若出生记录其实已是换算后的标准时间，请加 --dst-policy standard 重新排盘。" % (
+                    dst_info["period"], dst_policy, before.strftime("%H:%M"), dt.strftime("%H:%M")))
+            if shichen_only:
+                notes.append("仅提供时辰时，夏令时换算按该时辰中点减 1 小时；若落在时辰边界附近，请补充具体 --hour 复核。")
         else:
-            notes.append("出生日期处于中国 1986–1991 年夏令时期间。若出生证/家人所报为当时夏令时钟表时间，请加 --dst-clock 先减 1 小时（否则时辰可能偏差一小时）；若已换算为标准时间则忽略此提示。")
+            dst_info.update({
+                "applied": False, "effective_datetime": dt.strftime("%Y-%m-%d %H:%M"),
+                "mode": "--dst-policy standard：视为已换算的标准时间，不减 1 小时",
+            })
+            notes.append(
+                "出生日期处于中国 1986–1991 年夏令时期间（%s 起止）；已按 --dst-policy standard 视为标准时间，未减 1 小时。若所报为当时夏令时钟表时间，请改用默认 --dst-policy auto 或 --dst-clock。" % dst_info["period"])
+        if boundary:
+            notes.append("出生日期是当地夏令时起止日（02:00 切换，钟表有缺失/重复），时钟记录存在歧义；建议核对原始记录并用 --dst-policy standard/auto 双排。")
+    elif getattr(args, "dst_clock", False):
+        dst_info["effective_datetime"] = dt.strftime("%Y-%m-%d %H:%M")
+        notes.append("--dst-clock 仅在 1986–1991 年中国夏令时区间生效；此出生日期不在区间内，未作减 1 小时处理。")
+    else:
+        dst_info["effective_datetime"] = dt.strftime("%Y-%m-%d %H:%M")
     true_solar_info = None
     if args.true_solar:
         dt, true_solar_info = true_solar_datetime(dt, args.longitude)
-        notes.append("已按真太阳时校正：%s（经度 %s°，均时差近似公式，误差约半分钟）；校正后日期为 %s。" % (
-            true_solar_info["true_solar_time"], args.longitude, dt.date().isoformat()))
+        true_solar_info["after_dst_policy"] = dst_policy
+        notes.append("已按真太阳时校正：%s（经度 %s°；均时差 %+.1f 秒，NOAA/Meeus 秒级公式）；校正后日期为 %s。" % (
+            true_solar_info["true_solar_time"], args.longitude,
+            true_solar_info["equation_of_time_seconds"], dt.date().isoformat()))
     return {
         "solar_date_input": sd, "lunar_input_text": lunar_input_text,
         "adjusted_dt": dt, "hour_known": hour_known, "shichen_only": shichen_only,
-        "true_solar": true_solar_info, "notes": notes,
+        "true_solar": true_solar_info, "dst": dst_info, "notes": notes,
     }
 
 
@@ -249,6 +346,7 @@ def cmd_bazi(args, parser):
     view["warnings"] = list(dict.fromkeys(list(view.get("warnings", [])) + binfo["notes"]))
     if binfo["true_solar"]:
         view["true_solar"] = binfo["true_solar"]
+    view["dst"] = binfo["dst"]
     return {
         "bazi": view,
         "meta": {
@@ -274,11 +372,13 @@ def make_ziwei(args, parser, binfo, now, require_hour=True):
     try:
         chart = zw.build_chart(dt.date(), dt.hour, dt.minute, "male" if args.sex == "男" else "female",
                                year_boundary=args.ziwei_year, fix_leap=(args.leap_rule == "fix"),
-                               late_zi_forward=True, year_pillar=year_pillar, now_year=now.year)
+                               late_zi_forward=True, year_pillar=year_pillar, now_year=now.year,
+                               sihua_variant=getattr(args, "sihua_variant", "standard"))
     except ValueError as exc:
         parser.error(str(exc))
     if binfo["true_solar"]:
         chart["true_solar"] = binfo["true_solar"]
+    chart["dst"] = binfo["dst"]
     chart["warnings"] = list(binfo["notes"])
     return chart
 
@@ -296,6 +396,8 @@ def ziwei_conventions(args):
         "leap_month_rule": "闰月前十五日作本月、十六日起作下月（fix）" if args.leap_rule == "fix" else "闰月通作本月（same）",
         "late_zi": "23:00-24:00 晚子时换日安星（通行）",
         "school": "三合派通行口径；十四主星、十四辅星、三十八杂曜；四化用通行表",
+        "sihua_variant": getattr(args, "sihua_variant", "standard"),
+        "flying_sihua": "附宫干飞化/自化客观层（飞星派参看）；未穷尽钦天四化与中州派全部口诀",
     }
 
 
@@ -328,6 +430,10 @@ def _parse_meihua_for_all(args, parser, now):
             kw["question"] = args.question
         if args.meihua_category:
             kw["category"] = args.meihua_category
+        if getattr(args, "meihua_waiying", None):
+            kw["waiying"] = args.meihua_waiying
+        if getattr(args, "meihua_self_state", None):
+            kw["self_state"] = args.meihua_self_state
         return mh.build_reading(ci["upper"], ci["lower"], ci["moving"], cast_info=ci, **kw)
     except (ValueError, IndexError) as exc:
         parser.error("梅花易数参数有误：%s" % exc)
@@ -389,7 +495,9 @@ def cmd_meihua(args, parser):
     except (ValueError, argparse.ArgumentTypeError) as exc:
         parser.error("梅花易数参数有误：%s" % exc)
     rd = mh.build_reading(ci["upper"], ci["lower"], ci["moving"], question=args.question,
-                          category=args.category, cast_info=ci)
+                          category=args.category, cast_info=ci,
+                          waiying=getattr(args, "waiying", None),
+                          self_state=getattr(args, "self_state", None))
     return {"meihua": rd, "meta": {"conventions": {"起卦法": ci.get("method"), "变卦": "动爻阴阳互变",
                                                    "体用": "动爻所在之卦为用，另一卦为体"}}}
 
@@ -425,7 +533,7 @@ def cmd_all(args, parser):
         "birth_input": {"solar_input": binfo["solar_date_input"].isoformat(),
                         "lunar_input": binfo["lunar_input_text"],
                         "effective_datetime": dt.strftime("%Y-%m-%d %H:%M"),
-                        "true_solar": binfo["true_solar"]},
+                        "true_solar": binfo["true_solar"], "dst": binfo["dst"]},
         "conventions": {
             "bazi": "北京时间；立春换年、十二节换月；日界 23:00 换日（晚子时用次日日柱）；农历用定气定朔",
             "ziwei": ziwei_conventions(args),
@@ -564,14 +672,18 @@ def build_parser():
         p.add_argument("--sex", required=True, choices=["男", "女"], help="性别")
         p.add_argument("--place", help="出生地（展示用，并用于上游脚本的时辰边界提示）")
         p.add_argument("--longitude", type=float, help="出生地经度（东经为正）；配合 --true-solar 校正真太阳时")
-        p.add_argument("--true-solar", action="store_true", help="启用真太阳时校正（经度差+均时差近似）")
-        p.add_argument("--dst-clock", action="store_true", help="出生钟点为1986–1991年中国夏令时期间的夏令时钟表时间：先减1小时")
+        p.add_argument("--true-solar", action="store_true", help="启用真太阳时校正（经度差+NOAA/Meeus 均时差，秒级）")
+        p.add_argument("--dst-policy", choices=["auto", "standard", "clock"], default="auto",
+                       help="夏令时口径：auto=默认按当时钟表时间自动减1小时（中国1986–1991）；standard=已换算标准时间不减；clock=同auto，兼容旧版")
+        p.add_argument("--dst-clock", action="store_true", help="[兼容旧参数] 等同于 --dst-policy clock：夏令时钟表时间减1小时")
         p.add_argument("--now", help="分析日期 YYYY-MM-DD（默认当前北京时间日期）")
         p.add_argument("--deceased-year", type=int, help="已故年份：流年只列到该年")
         p.add_argument("--ziwei-year", choices=["lunar", "lichun"], default="lunar",
                        help="紫微分年：lunar=农历正月初一（默认，通行三合派）；lichun=立春")
         p.add_argument("--leap-rule", choices=["fix", "same"], default="fix",
                        help="紫微闰月：fix=前十五作本月、十六起作下月（默认）；same=通作本月")
+        p.add_argument("--sihua-variant", choices=["standard", "geng-tong-ke"], default="standard",
+                       help="紫微四化表：standard=通行（庚干太阳禄武曲权太阴科天同忌）；geng-tong-ke=庚干异说（天同科太阴忌）")
 
     def add_output_opts(p):
         p.add_argument(
@@ -592,6 +704,8 @@ def build_parser():
     p.add_argument("--meihua-number", type=int, help="梅花物数起卦：一个整数 + 起卦时刻的时支数")
     p.add_argument("--meihua-hex", help="梅花指定卦：'上卦,下卦,动爻(1-6)'，如 '兑,离,1'")
     p.add_argument("--meihua-category", choices=list(mh.CATEGORIES), help="梅花问事类别（十八类占）")
+    p.add_argument("--meihua-waiying", action="append", help="用户现场观察到的外应（可重复或分号分隔；脚本不自动生成）")
+    p.add_argument("--meihua-self-state", help="己身动静（坐/行/走/卧等），供梅花应期迟速参考")
     p.add_argument("--liuyao-lines", help="六爻六个数（自初爻至上爻，6/7/8/9），如 '7,8,9,6,7,8'")
     p.add_argument("--liuyao-toss", action="store_true", help="无现成卦时模拟掷币起六爻")
     p.add_argument("--liuyao-time", help="六爻起卦时刻 'YYYY-MM-DD HH:MM'（默认分析时刻）")
@@ -617,6 +731,8 @@ def build_parser():
     p.add_argument("--lower", choices=list(mh.TRIGRAMS), help="指定下卦")
     p.add_argument("--moving", type=int, choices=[1, 2, 3, 4, 5, 6], help="动爻：1=初爻…6=上爻")
     p.add_argument("--hexagram", help="指定本卦卦名（如 革），须同时给 --moving；上卦/下卦由卦名确定")
+    p.add_argument("--waiying", action="append", help="用户现场观察到的外应（可重复或分号分隔；脚本不自动生成）")
+    p.add_argument("--self-state", help="己身动静（坐/行/走/卧等），供应期迟速参考")
     add_output_opts(p)
 
     p = sub.add_parser("liuyao", help="六爻纳甲排盘")

@@ -12,13 +12,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LIB = ROOT / "scripts" / "lib"
+SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(LIB))
+sys.path.insert(0, str(SCRIPTS))
 
 import bazi_core as bc  # noqa: E402
 import bazi_view as bv  # noqa: E402
 import ziwei_core as zw  # noqa: E402
 import meihua_core as mh  # noqa: E402
 import liuyao_core as ly  # noqa: E402
+import sanming as sm  # noqa: E402
 
 CLI = ROOT / "scripts" / "sanming.py"
 
@@ -58,6 +61,14 @@ class BaziTests(unittest.TestCase):
         self.assertEqual(bc.solar_to_lunar(1985, 2, 10), (1984, 12, 21, False))
         self.assertEqual(bc.lunar_to_solar(1985, 2, 10), date(1985, 3, 30))
         self.assertEqual(bc.solar_to_lunar(1990, 1, 20), (1989, 12, 24, False))
+        # 扩展覆盖：1500–2500 主范围（另含 1499/2501 边界年）
+        self.assertEqual(bc.solar_to_lunar(1500, 2, 1), (1500, 1, 2, False))
+        self.assertEqual(bc.solar_to_lunar(1600, 2, 14), (1600, 1, 1, False))
+        self.assertEqual(bc.solar_to_lunar(2400, 1, 27), (2400, 1, 1, False))
+        self.assertEqual(bc.lunar_to_solar(2400, 1, 1), date(2400, 1, 27))
+        self.assertEqual(bc.lunar_to_solar(1500, 1, 2), date(1500, 2, 1))
+        with self.assertRaises(ValueError):
+            bc.solar_to_lunar(1400, 1, 1)
 
     def test_bazi_view(self):
         r = bc.compute(date(1990, 5, 15), hour=12, minute=0, sex="男",
@@ -184,6 +195,26 @@ class ZiweiTests(unittest.TestCase):
         self.assertNotIn("宫宫", txt)
         json.dumps(c, ensure_ascii=False)
 
+    def test_flying_sihua_and_variant(self):
+        c = zw.build_chart(date(1990, 5, 15), 12, 0, "male", now_year=2026)
+        self.assertEqual(c["sihua_variant"], "standard")
+        self.assertEqual(len(c["flying_sihua"]["palaces"]), 12)
+        by_name = {p["name"]: p for p in c["palaces"]}
+        self.assertIn("科", by_name["财帛宫"]["self_sihua"])
+        self.assertIn("忌", by_name["疾厄宫"]["self_sihua"])
+        self.assertIn("禄", by_name["夫妻宫"]["self_sihua"])
+        txt = zw.format_chart_text(c)
+        self.assertIn("宫干飞化与自化", txt)
+        self.assertIn("自化科", txt)
+        c2 = zw.build_chart(date(1990, 5, 15), 12, 0, "male", now_year=2026,
+                            sihua_variant="geng-tong-ke")
+        self.assertEqual(c2["sihua_table"], {"禄": "太阳", "权": "武曲", "科": "天同", "忌": "太阴"})
+        stars = [s for p in c2["palaces"] for s in p["stars"] if s["name"] in ("天同", "太阴")]
+        self.assertTrue(any(s["name"] == "天同" and s["sihua"] == "科" for s in stars))
+        self.assertTrue(any(s["name"] == "太阴" and s["sihua"] == "忌" for s in stars))
+        with self.assertRaises(ValueError):
+            zw.build_chart(date(1990, 5, 15), 12, 0, "male", sihua_variant="unknown")
+
 
 class MeihuaTests(unittest.TestCase):
     def test_guanmei_anchor(self):
@@ -249,6 +280,30 @@ class MeihuaTests(unittest.TestCase):
         self.assertIn("月几望", zf["yao_ci"][3])
         # 64卦 upper/lower 组合应互不重复
         self.assertEqual(len({(h["upper"], h["lower"]) for h in data}), 64)
+
+    def test_external_omen_and_yingqi(self):
+        ci = mh.explicit_cast("兑", "离", 1, datetime(2026, 12, 21, 10, 30))
+        rd = mh.build_reading("兑", "离", 1, category="求谋", cast_info=ci,
+                              waiying="见少女折花；闻笑声", self_state="行")
+        self.assertEqual(rd["external_context"]["source"], "用户提供")
+        self.assertEqual(rd["external_context"]["waiying"], ["见少女折花", "闻笑声"])
+        self.assertEqual(rd["yingqi"]["confidence"], "低")
+        fav_elems = {e for w in rd["yingqi"]["favorable_windows"] for e in w["elements"]}
+        adv_elems = {e for w in rd["yingqi"]["adverse_windows"] for e in w["elements"]}
+        self.assertIn("金", fav_elems)
+        self.assertIn("土", fav_elems)
+        self.assertIn("火", adv_elems)
+        nums = {c["number"] for c in rd["yingqi"]["number_candidates"]}
+        self.assertIn(5, nums)
+        self.assertIn(20, nums)
+        self.assertIn("事应较速", rd["yingqi"]["self_state"]["adjustment"])
+        txt = mh.format_reading_text(rd)
+        self.assertIn("外应（用户提供，不自动计算）", txt)
+        self.assertIn("应期候选（低置信，非确定日期", txt)
+        # 未提供外应时不虚构外应
+        rd2 = mh.build_reading("兑", "离", 1, cast_info=ci)
+        self.assertEqual(rd2["external_context"]["source"], "未提供")
+        self.assertEqual(rd2["external_context"]["waiying"], [])
 
 
 class LiuyaoTests(unittest.TestCase):
@@ -320,6 +375,55 @@ class LiuyaoTests(unittest.TestCase):
             ("兑", "离"), ("震", "离"), ("坤", "离"), ("坤", "坎")]]
         self.assertEqual(kan, ["坎", "节", "屯", "既济", "革", "丰", "明夷", "师"])
 
+    @staticmethod
+    def _lines_for(ben_name, bian_name):
+        b = ly.hex_info_by_name(ben_name)["bits_bottom"]
+        t = ly.hex_info_by_name(bian_name)["bits_bottom"]
+        vals = []
+        for x, y in zip(b, t):
+            if x == y:
+                vals.append(7 if x == "1" else 8)
+            else:
+                vals.append(9 if x == "1" else 6)
+        return vals
+
+    def test_advanced_rules(self):
+        dt = datetime(2026, 7, 7, 14, 30)
+        # 独发 + 卦内三合（乾初爻动；申子辰水局，仅一爻动）
+        r = ly.build_liuyao(lines=[9, 7, 7, 7, 7, 7], category="求财", cast_datetime=dt)
+        self.assertEqual(r["moving_pattern"]["type"], "独发")
+        self.assertEqual(r["moving_pattern"]["focus_line"], 1)
+        self.assertIn("独发", r["ben_gua"]["special"])
+        water = [c for c in r["sanhe"]["candidates"] if c["group"] == "水局"][0]
+        self.assertEqual(water["mode"], "卦内三合")
+        self.assertIn("一爻动", water["status"])
+        self.assertTrue(water["shi_in_group"] is False)
+        # 独静（五爻动、唯上爻静）
+        r5 = ly.build_liuyao(lines=[9, 9, 9, 9, 9, 7], category="事业", cast_datetime=dt)
+        self.assertEqual(r5["moving_pattern"]["type"], "独静")
+        self.assertEqual(r5["moving_pattern"]["focus_line"], 6)
+        # 全静
+        rq = ly.build_liuyao(lines=[7, 7, 7, 7, 7, 7], category="求财", cast_datetime=dt)
+        self.assertEqual(rq["moving_pattern"]["type"], "六爻安静（全静）")
+        self.assertIn("六爻安静", rq["ben_gua"]["special"])
+        # 反吟/伏吟对照古籍例：比之井（内卦反吟）、姤之恒（外卦伏吟）
+        rb = ly.build_liuyao(lines=self._lines_for("比", "井"), category="事业", cast_datetime=dt)
+        self.assertEqual(rb["fanfu"]["inner"]["type"], "反吟")
+        self.assertIn("内卦反吟", rb["ben_gua"]["special"])
+        rh = ly.build_liuyao(lines=self._lines_for("姤", "恒"), category="事业", cast_datetime=dt)
+        self.assertEqual(rh["fanfu"]["outer"]["type"], "伏吟")
+        self.assertIn("外卦伏吟", rh["ben_gua"]["special"])
+        txt = ly.format_liuyao_text(rh)
+        self.assertIn("反吟伏吟", txt)
+        self.assertIn("动爻格局", txt)
+        # 进退神：水雷屯二爻寅化卯为进神；乾之履三爻辰化丑为退神
+        rj = ly.build_liuyao(lines=[7, 6, 8, 8, 7, 8], category="求财", cast_datetime=dt)
+        self.assertEqual(rj["lines"][1]["changed"]["advance_retreat"], "进神")
+        self.assertIn("化进神", rj["lines"][1]["changed"]["relation_to_original"])
+        rt = ly.build_liuyao(lines=[7, 7, 9, 7, 7, 7], category="求财", cast_datetime=dt)
+        self.assertEqual(rt["lines"][2]["changed"]["advance_retreat"], "退神")
+        self.assertIn("化退神", rt["lines"][2]["changed"]["relation_to_original"])
+
 
 class QuoteAndCliTests(unittest.TestCase):
     def test_quotes_bank(self):
@@ -365,6 +469,36 @@ class QuoteAndCliTests(unittest.TestCase):
         # 12:00 DST -> 11:00 standard, longitude 87.6 => about -126 min -> same day ~08:54
         self.assertTrue(data["bazi"]["true_solar"]["true_solar_time"].startswith("1990-05-15 08:"))
 
+    def test_calendar_time_and_dst_policy(self):
+        # 均时差改进公式与已知值对照（分钟）
+        self.assertAlmostEqual(sm.equation_of_time_minutes(datetime(2024, 2, 11, 12, 0)), -14.23, places=1)
+        self.assertAlmostEqual(sm.equation_of_time_minutes(datetime(2024, 11, 3, 12, 0)), 16.49, places=1)
+        adj, info = sm.true_solar_datetime(datetime(2026, 5, 15, 12, 0), 116.4)
+        self.assertIn("true_solar_time", info)
+        self.assertEqual(len(info["true_solar_time"]), 19)  # YYYY-MM-DD HH:MM:SS
+        self.assertLess(abs(info["offset_seconds"] - (-646)), 10)
+        # DST 默认 auto 减 1 小时；standard 不减；clock/--dst-clock 兼容减 1
+        base = [sys.executable, str(CLI), "bazi", "--solar", "1990-05-15", "--hour", "12:00",
+                "--sex", "男", "--format", "json"]
+        def run(extra):
+            p = subprocess.run(base + extra, capture_output=True, text=True, encoding="utf-8", check=True)
+            return json.loads(p.stdout)["bazi"]
+        auto = run([])
+        self.assertTrue(auto["dst"]["in_period"])
+        self.assertTrue(auto["dst"]["applied"])
+        self.assertEqual(auto["dst"]["effective_datetime"], "1990-05-15 11:00")
+        std = run(["--dst-policy", "standard"])
+        self.assertFalse(std["dst"]["applied"])
+        self.assertEqual(std["dst"]["effective_datetime"], "1990-05-15 12:00")
+        old = run(["--dst-clock"])
+        self.assertTrue(old["dst"]["applied"])
+        # 非夏令时日期不自动减
+        p = subprocess.run([sys.executable, str(CLI), "bazi", "--solar", "1990-12-15", "--hour", "12:00",
+                            "--sex", "男", "--format", "json"], capture_output=True, text=True, encoding="utf-8", check=True)
+        d = json.loads(p.stdout)["bazi"]
+        self.assertFalse(d["dst"]["in_period"])
+        self.assertFalse(d["dst"]["applied"])
+
     def test_cli_meihua_and_liuyao_standalone(self):
         p1 = subprocess.run([sys.executable, str(CLI), "meihua", "--numbers", "27,43",
                              "--category", "求谋", "--format", "json"],
@@ -376,6 +510,18 @@ class QuoteAndCliTests(unittest.TestCase):
                             capture_output=True, text=True, encoding="utf-8", check=True)
         d2 = json.loads(p2.stdout)
         self.assertEqual(d2["liuyao"]["ben_gua"]["palace"], "兑")
+        p3 = subprocess.run([sys.executable, str(CLI), "meihua", "--upper", "兑", "--lower", "离",
+                             "--moving", "1", "--waiying", "见少女折花", "--self-state", "行",
+                             "--format", "json"], capture_output=True, text=True, encoding="utf-8", check=True)
+        d3 = json.loads(p3.stdout)["meihua"]
+        self.assertEqual(d3["external_context"]["waiying"], ["见少女折花"])
+        self.assertEqual(d3["yingqi"]["confidence"], "低")
+        p4 = subprocess.run([sys.executable, str(CLI), "ziwei", "--solar", "1990-05-15", "--hour", "12:00",
+                             "--sex", "男", "--sihua-variant", "geng-tong-ke", "--format", "json"],
+                            capture_output=True, text=True, encoding="utf-8", check=True)
+        d4 = json.loads(p4.stdout)["ziwei"]
+        self.assertEqual(d4["sihua_variant"], "geng-tong-ke")
+        self.assertEqual(d4["sihua_table"]["科"], "天同")
 
     def test_cli_lunar_matches_solar(self):
         c1 = subprocess.run([sys.executable, str(CLI), "bazi", "--solar", "1990-05-15", "--hour", "12:00",

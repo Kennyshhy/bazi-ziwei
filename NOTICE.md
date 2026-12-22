@@ -38,7 +38,7 @@ SOFTWARE.
 
 ### 1.2 农历查表数据（由 lunar-python 生成）
 
-- `assets/calendar/lunar_1899_2101.json` 在构建期由 `lunar-python 1.5.0`（MIT，https://github.com/6tail/lunar-python）计算生成，仅包含历法事实数据（春节日期、闰月、月大小），不包含其源代码。
+- `assets/calendar/lunar_1500_2500.json` 在构建期由 `lunar-python 1.5.0`（MIT，https://github.com/6tail/lunar-python）计算生成，仅包含历法事实数据（春节日期、闰月、月大小），不包含其源代码。主范围 1500–2500，另含 1499/2501 边界年用于公历跨年换算。
 - 该表已与 lunar-python 逐项校验（1900–2100 每年春节前后 + 随机 3000 日全部一致）。
 
 ### 1.3 古籍文本与周易数据（公有领域）

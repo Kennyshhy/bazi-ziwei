@@ -32,8 +32,8 @@ description: >
 - 当前分析时间：默认系统当前北京时间；用户指定年份/日期时使用 `--now`。
 - 若时间未知：八字只做年月日六字，**不排紫微**（紫微安星必须依赖时辰）；明确告知，不得拿中午 12 点冒充。
 - 若出生在节气/立春/时辰边界 15 分钟内，或 23:00–24:00 晚子时、农历闰月：必须提示不确定性；必要时分别排两种口径并清楚标注，禁止悄悄选择。
-- 真太阳时：默认不校正，使用北京时间；用户要求或提供经度时加 `--longitude --true-solar`（经度差 + 均时差近似，误差约半分钟），并写明校正前后时间与日期是否跨日。
-- 夏令时：1986–1991 年中国曾实行夏令时；出生日期落在该区间时脚本会自动警告。若出生证/家人所报为当时**夏令时钟表时间**，加 `--dst-clock` 先减 1 小时；不确定就说明两种口径的差异，不要擅自选择。
+- 真太阳时：默认不校正，使用北京时间；用户要求或提供经度时加 `--longitude --true-solar`（经度差 + NOAA/Meeus 秒级均时差），并写明校正前后时间与日期是否跨日。
+- 夏令时：1986–1991 年中国曾实行夏令时；脚本默认 `--dst-policy auto` 将所报钟表时间自动减 1 小时并输出 `dst` 明细；若记录其实已是标准时间，须改用 `--dst-policy standard`，不确定时说明两种口径的差异，不要擅自选择；起止日 02:00 附近须人工核对。
 
 ## 2. 双模式路由（同一套取证，两套呈现）
 
@@ -79,7 +79,7 @@ python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --now 20
 python scripts/sanming.py all ... --format json --out /tmp/chart.json
 ```
 
-常用选项：`--mode auto|developer|querent`（分别对应自动路由、开发者完整解读、询问者纯文字输出；别名 `dev`/`full`、`plain`/`user`）；`--deceased-year YYYY`（已故者流年只推到该年）；`--ziwei-year lichun`（紫微改用立春分年，默认 `lunar` 农历新年）；`--leap-rule same`（紫微闰月通作本月，默认 `fix` 前十五作本月、十六起作下月）；`--longitude 116.4 --true-solar`；`--dst-clock`（1986–1991 夏令时出生且所报为夏令时钟点时先减 1 小时）。
+常用选项：`--mode auto|developer|querent`（分别对应自动路由、开发者完整解读、询问者纯文字输出；别名 `dev`/`full`、`plain`/`user`）；`--deceased-year YYYY`（已故者流年只推到该年）；`--ziwei-year lichun`（紫微改用立春分年，默认 `lunar` 农历新年）；`--leap-rule same`（紫微闰月通作本月，默认 `fix` 前十五作本月、十六起作下月）；`--longitude 116.4 --true-solar`；`--dst-policy auto|standard|clock`（默认 auto 自动减 1 小时，旧 `--dst-clock` 仍兼容）；`--sihua-variant standard|geng-tong-ke`（紫微庚干四化异说）。
 
 单项排盘：`python scripts/sanming.py bazi ...`、`python scripts/sanming.py ziwei ...`。
 
@@ -140,8 +140,13 @@ python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --now 20
 
 **八字**按“日主 → 月令旺衰 → 格局/用神与调候 → 十神宫位 → 刑冲合会 → 大运流年 → 神煞旁证”取证；身旺身弱必须写出得令/得地/得势证据，并考虑从格、假从、调候，不能只数五行个数。
 **紫微**按“命宫+身宫 → 命主身主 → 三方四正 → 生年四化落宫 → 庙旺失陷与辅煞 → 大限/流年叠宫 → 格局”取证；空宫须看对宫借星与三方；不得只数吉星或只报化忌吓人。
-**梅花**严格按《占卜总决》次序：**先看《周易》卦爻辞，次看体用五行生克，又看互变与旺衰，再看克应（外应）与己身动静**；互卦分体之互与用之互；应期有数应、理应，只给候选窗口与条件，不保证日期。
+**梅花**严格按《占卜总决》次序：**先看《周易》卦爻辞，次看体用五行生克，又看互变与旺衰，再看克应（外应）与己身动静**；互卦分体之互与用之互；应期有数应、理应，只给候选窗口与条件，不保证日期；用户未提供外应则明说“未提供”，不得虚构。
 **六爻**按“用神（含伏神）→ 原神/忌神/仇神 → 月建日辰旺衰 → 空破动变回头生克 → 世应 → 六神类象 → 卦爻辞参看”取证；不得用神不上卦仍强断或用忌神当用神。
+
+**新增结构层（必须读取，不得漏报或夸大）**：
+- 紫微：`flying_sihua`/`self_sihua` 为宫干飞化与自化客观落宫；`--sihua-variant` 可切庚干异说（阳武同阴）；仍须注明未穷尽钦天四化与中州派全部口诀。
+- 六爻：`moving_pattern`（独发/独静/全静/全动）、`fanfu`（卦变反吟/伏吟）、`sanhe`（三合候选/虚三待用）、`lines[].changed.advance_retreat`（进退神）；三合成败与吉凶须结合空破旺衰，不自动断。
+- 梅花：`external_context` 只记录用户通过 `--waiying`/`--self-state` 提供的外应与己身动静，不得凭空编造；`yingqi` 只给低置信候选窗口与数应，不报确定日期。
 
 ### 第三步：合参（不是折中，也不是拼盘）
 
@@ -204,10 +209,10 @@ sanming-hecan/
 │   ├── interpretation-protocol.md        # 双模式模板、术语白话转译、反迎合、证据分级、冲突处理
 │   ├── bazi.md · ziwei.md · meihua.md · liuyao.md
 │   ├── cross-system.md                   # 合参规则
-│   ├── classical-quotes.md               # 68 条可核验古籍引文（自动生成）
+│   ├── classical-quotes.md               # 71 条可核验古籍引文（自动生成）
 │   └── sources.md                        # 版本、校勘、来源与已知局限
 ├── assets/
-│   ├── calendar/lunar_1899_2101.json     # 查表农历（1899–2101）
+│   ├── calendar/lunar_1500_2500.json     # 查表农历（主覆盖 1500–2500，含边界年）
 │   └── classics/                         # zhouyi.json / meihua_classic.json / quotes.json
 ├── tests/                                # 回归与校验测试
 └── examples/

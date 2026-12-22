@@ -48,6 +48,12 @@ SIHUA = {
     "壬": ["天梁", "紫微", "左辅", "武曲"],
     "癸": ["破军", "巨门", "太阴", "贪狼"],
 }
+SIHUA_VARIANTS = {
+    "standard": SIHUA,
+    # 庚干异说：部分中州/飞星口径作「太阳禄、武曲权、天同科、太阴忌」。
+    # 本包只收此一常见异说为可选项，不声称穷尽所有流派。
+    "geng-tong-ke": {**SIHUA, "庚": ["太阳", "武曲", "天同", "太阴"]},
+}
 SIHUA_KEYS = ["禄", "权", "科", "忌"]
 
 # 十四主星亮度：[寅,卯,辰,巳,午,未,申,酉,戌,亥,子,丑]（自寅起）
@@ -172,8 +178,9 @@ def yin_month_stem(year_stem_idx):
     return (2 * ((year_stem_idx % 5) + 1)) % 10
 
 
-def get_sihua(stem):
-    return {star: SIHUA_KEYS[i] for i, star in enumerate(SIHUA[stem])}
+def get_sihua(stem, variant="standard"):
+    table = SIHUA_VARIANTS.get(variant, SIHUA)
+    return {star: SIHUA_KEYS[i] for i, star in enumerate(table[stem])}
 
 
 def _pos_stem(year_stem_idx, pos):
@@ -185,11 +192,17 @@ def _yang_branch(year_branch_idx):
 
 
 def build_chart(solar_date, hour, minute, gender, year_boundary="lunar",
-                fix_leap=True, late_zi_forward=True, year_pillar=None, now_year=None):
+                fix_leap=True, late_zi_forward=True, year_pillar=None, now_year=None,
+                sihua_variant="standard"):
     """排紫微斗数本命盘。
 
     year_pillar: 可选 (gan, zhi) 覆盖年干支（用于立春分年口径）。
+    sihua_variant: 四化表口径；standard=通行（庚阳武阴同），geng-tong-ke=庚阳武同阴。
     """
+    if sihua_variant not in SIHUA_VARIANTS:
+        raise ValueError("未知四化口径：%s（支持：%s）" % (
+            sihua_variant, "、".join(SIHUA_VARIANTS)))
+    sihua_table = SIHUA_VARIANTS[sihua_variant]
     late = effective_lunar(solar_date, hour, minute, fix_leap=fix_leap,
                            late_zi_forward=late_zi_forward)
     m = late["month_for_an"]
@@ -317,7 +330,7 @@ def build_chart(solar_date, hour, minute, gender, year_boundary="lunar",
     adj.pop("地空", None)
     adj.pop("地劫", None)
 
-    sihua = get_sihua(y_gan)
+    sihua = get_sihua(y_gan, sihua_variant)
     # 四化也可飞左辅右弼文昌文曲，但杂曜表中若同名不重复安放
     star_meta = {}
     for name in MAIN_STARS:
@@ -375,6 +388,33 @@ def build_chart(solar_date, hour, minute, gender, year_boundary="lunar",
             "stars": stars_here,
         })
 
+    # 宫干飞化与自化（飞星派常用客观层；本包只列结构，不据此自动断吉凶）。
+    # 《全书》与通行飞星法：以各宫宫干起四化，落宫即飞化目标；若四化星在本宫即为自化。
+    soul_sf = set(_sanfang_positions(soul_idx))
+    for p in palaces:
+        fly = {}
+        self_keys = []
+        self_detail = []
+        for key, star in zip(SIHUA_KEYS, sihua_table[p["stem"]]):
+            target = star_meta.get(star)
+            if target is None:
+                fly[key] = {"star": star, "pos": None, "branch": None, "palace": None,
+                            "is_self": False, "in_ming_sanfang": False}
+                continue
+            tpos = target["pos"]
+            is_self = tpos == p["pos"]
+            item = {"star": star, "pos": tpos, "branch": branch_of(tpos),
+                    "palace": palace_names[tpos], "is_self": is_self,
+                    "in_ming_sanfang": tpos in soul_sf}
+            fly[key] = item
+            if is_self:
+                self_keys.append(key)
+                self_detail.append({"sihua": key, "star": star, "palace": p["name"],
+                                    "ganzhi": p["ganzhi"]})
+        p["flying_sihua"] = fly
+        p["self_sihua"] = self_keys
+        p["self_sihua_detail"] = self_detail
+
     # 当前虚岁与大限/流年（虚岁 = 分析年 - 出生农历年 + 1）
     if now_year is None:
         now_year = date.today().year
@@ -393,9 +433,9 @@ def build_chart(solar_date, hour, minute, gender, year_boundary="lunar",
     ln_pos = bi(ln_zhi)
     ln_palace = next(p for p in palaces if p["pos"] == ln_pos)
     # 流年四化落宫
-    ln_sihua = get_sihua(ln_gan)
+    ln_sihua = get_sihua(ln_gan, sihua_variant)
     ln_sihua_map = {}
-    for k, star in enumerate(SIHUA[ln_gan]):
+    for k, star in enumerate(sihua_table[ln_gan]):
         target = star_meta.get(star)
         if target:
             ln_sihua_map[SIHUA_KEYS[k]] = {"star": star, "pos": target["pos"],
@@ -405,7 +445,7 @@ def build_chart(solar_date, hour, minute, gender, year_boundary="lunar",
     if current_dx:
         dx_gan = current_dx["ganzhi"][0]
         daxian_sihua_map = {}
-        for k, star in enumerate(SIHUA[dx_gan]):
+        for k, star in enumerate(sihua_table[dx_gan]):
             target = star_meta.get(star)
             if target:
                 daxian_sihua_map[SIHUA_KEYS[k]] = {"star": star, "pos": target["pos"],
@@ -420,7 +460,7 @@ def build_chart(solar_date, hour, minute, gender, year_boundary="lunar",
             break
 
     chart = {
-        "system": "紫微斗数（三合派通行口径）",
+        "system": "紫微斗数（三合派通行口径；附宫干飞化/自化客观层）",
         "birth": {
             "solar_date_input": solar_date.isoformat(), "hour": hour, "minute": minute,
             "gender": gender, "normalized_solar_date": late["normalized_date"],
@@ -429,7 +469,8 @@ def build_chart(solar_date, hour, minute, gender, year_boundary="lunar",
         "lunar": {k: late[k] for k in ("lunar_year", "lunar_month", "lunar_day", "is_leap",
                                        "month_for_an", "hour_index")},
         "year_boundary": {"rule": year_boundary, "year_ganzhi": y_gan + y_zhi},
-        "sihua_table": dict(zip(SIHUA_KEYS, SIHUA[y_gan])),
+        "sihua_variant": sihua_variant,
+        "sihua_table": dict(zip(SIHUA_KEYS, sihua_table[y_gan])),
         "ming_gong": {"branch": branch_of(soul_idx), "ganzhi": _pos_stem(yg, soul_idx) + branch_of(soul_idx),
                       "pos": soul_idx},
         "shen_gong": {"branch": branch_of(body_idx), "ganzhi": _pos_stem(yg, body_idx) + branch_of(body_idx),
@@ -439,6 +480,17 @@ def build_chart(solar_date, hour, minute, gender, year_boundary="lunar",
         "ming_zhu": MINGZHU[branch_of(soul_idx)],
         "shen_zhu": SHENZHU[y_zhi],
         "laiyin_gong": laiyin,
+        "flying_sihua": {
+            "rule": "宫干四化：以十二宫各自宫干起禄权科忌，飞入目标星所在宫；目标星在本宫称自化。",
+            "school_note": "供飞星派参看；三合派解读不必逐宫飞化，钦天四化完整体系（含向心/离心自化等）本包未穷尽。",
+            "palaces": [
+                {
+                    "palace": p["name"], "ganzhi": p["ganzhi"], "stem": p["stem"],
+                    "sihua": p["flying_sihua"], "self_sihua": p["self_sihua"],
+                }
+                for p in palaces
+            ],
+        },
         "daxian_direction": "顺行" if forward else "逆行",
         "palaces": palaces,
         "current": {
@@ -581,7 +633,7 @@ def detect_patterns(chart):
                 "夹命为外援之象，仍须命宫本身有根、三方四正不破。")
 
     # 化忌入命/迁移/福德等关键宫
-    ji_star = SIHUA[chart["year_boundary"]["year_ganzhi"][0]][3]
+    ji_star = chart["sihua_table"]["忌"]
     ji_p, _ = _star_pos(chart, ji_star)
     if ji_p:
         patterns.append({
@@ -638,7 +690,9 @@ def format_chart_text(chart):
         chart["shen_gong"]["ganzhi"], chart["shen_gong"]["palace"],
         chart["ming_zhu"], chart["shen_zhu"],
         (chart["laiyin_gong"]["palace"] + "（" + chart["laiyin_gong"]["ganzhi"] + "）") if chart["laiyin_gong"] else "无"))
-    out.append("生年四化：禄=%s 权=%s 科=%s 忌=%s" % tuple(chart["sihua_table"][k] for k in SIHUA_KEYS))
+    out.append("生年四化：禄=%s 权=%s 科=%s 忌=%s%s" % (
+        *tuple(chart["sihua_table"][k] for k in SIHUA_KEYS),
+        ("（四化口径：%s）" % chart.get("sihua_variant")) if chart.get("sihua_variant", "standard") != "standard" else ""))
     out.append("大限方向：%s；当前（%d年，虚岁%d）：%s" % (
         chart["daxian_direction"], chart["current"]["analysis_year"], chart["current"]["nominal_age"],
         ("%s %s 大限 %d-%d岁" % (chart["current"]["current_daxian"]["ganzhi"],
@@ -667,4 +721,18 @@ def format_chart_text(chart):
         for pt in chart["patterns"]:
             out.append("- %s：%s（%s）%s" % (pt["name"], "；".join(pt["evidence"]), pt["status"],
                                             ("；" + pt["note"]) if pt.get("note") else ""))
+    fs = chart.get("flying_sihua")
+    if fs:
+        out.append("宫干飞化与自化（飞星派参看；仅列客观落宫，不自动断吉凶）：")
+        for row in fs["palaces"]:
+            parts = []
+            for key in SIHUA_KEYS:
+                it = row["sihua"][key]
+                if it.get("pos") is None:
+                    parts.append("%s %s→未定位" % (key, it.get("star")))
+                else:
+                    parts.append("%s %s→%s（%s）" % (key, it["star"], it["palace"], it["branch"]))
+            self_txt = ("自化" + "、".join(row["self_sihua"])) if row.get("self_sihua") else "无自化"
+            out.append("- %s %s：%s；%s" % (row["palace"], row["ganzhi"], "；".join(parts), self_txt))
+        out.append("> 注：以上为宫干四化/自化的客观结构；本包未穷尽钦天四化（含向心/离心自化等）与中州派全部口诀，解读须标注流派。")
     return "\n".join(out)
