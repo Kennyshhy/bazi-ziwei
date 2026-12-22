@@ -4,6 +4,8 @@
 
 用法示例：
   python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --now 2026-12-21
+  python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --mode developer
+  python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --mode querent
   python scripts/sanming.py bazi --solar 1990-05-15 --shichen 午 --sex 男
   python scripts/sanming.py ziwei --solar 1990-05-15 --hour 12:00 --sex 男
   python scripts/sanming.py meihua --time "2026-12-21 10:30" --category 求财 --question "..."
@@ -11,7 +13,7 @@
   python scripts/sanming.py liuyao --lines "6,7,8,9,7,8" --category 事业 --question "..."
 
 本工具只输出排盘与卦象“事实单”，不做最终吉凶断语。解读须按 SKILL.md
-与 references/ 的规则进行。
+与 references/ 的规则进行；支持 --mode 标记双模式输出协议（developer / querent / auto）。
 """
 from __future__ import annotations
 
@@ -31,10 +33,56 @@ import ziwei_core as zw  # noqa: E402
 import meihua_core as mh  # noqa: E402
 import liuyao_core as ly  # noqa: E402
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 ZHI = "子丑寅卯辰巳午未申酉戌亥"
 SHICHEN_MID = {"子": 0, "丑": 2, "寅": 4, "卯": 6, "辰": 8, "巳": 10,
                "午": 12, "未": 14, "申": 16, "酉": 18, "戌": 20, "亥": 22}
+
+MODE_ALIASES = {
+    "auto": "auto",
+    "developer": "developer",
+    "dev": "developer",
+    "full": "developer",
+    "querent": "querent",
+    "plain": "querent",
+    "user": "querent",
+}
+
+MODE_LABELS = {
+    "auto": "auto（自动路由：普通提问默认询问者纯文字版；术语/核对/调试自动切开发者完整版）",
+    "developer": "developer（开发者完整解读模式：结构化 Markdown、全量证据、古籍原文与合参矩阵）",
+    "querent": "querent（询问者纯文字模式：内部完整取证，对外严格零 Markdown 全白话纯文字输出）",
+}
+
+MODE_GUIDANCE = {
+    "auto": (
+        "以上只是排盘/卦象事实单，不是最终断语。请先在内部按 SKILL.md 与《合参解读协议》完成取证、"
+        "合参与反迎合核对，再按双模式路由输出：普通提问默认使用【询问者纯文字模式】（严格零 Markdown、"
+        "全白话、不贴事实单与古籍原文）；涉及术语/排盘核对/古籍考据/调试或用户明确要求时，使用"
+        "【开发者完整模式】。"
+    ),
+    "developer": (
+        "以上只是排盘/卦象事实单，不是最终断语。当前指定【开发者完整模式】：请按 SKILL.md 与 "
+        "references/interpretation-protocol.md 输出完整结构化 Markdown 解读（含口径与复现信息、"
+        "逐体系盘面证据与可核验古籍原文、合参矩阵、置信度、反证、条件化建议与可证伪点）；"
+        "不迎合、不恐吓、不编造引文。"
+    ),
+    "querent": (
+        "以上只是仅供内部取证的排盘/卦象事实单，不得直接展示给询问者。当前指定【询问者纯文字模式】："
+        "请先在内部完成完整取证、冲突核对与反迎合检查，最终只向用户输出看得懂的严格零 Markdown "
+        "纯文字白话（禁用 #/**/`/表格/列表符号，不甩术语、古籍原文、脚本字段或系统切换提示），"
+        "同时保持诚实、条件化与现实边界。"
+    ),
+}
+
+
+def parse_mode(s):
+    key = (s or "").strip().lower()
+    if key in MODE_ALIASES:
+        return MODE_ALIASES[key]
+    raise argparse.ArgumentTypeError(
+        "--mode 仅支持 auto / developer（别名 dev, full）/ querent（别名 plain, user）"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -201,7 +249,14 @@ def cmd_bazi(args, parser):
     view["warnings"] = list(dict.fromkeys(list(view.get("warnings", [])) + binfo["notes"]))
     if binfo["true_solar"]:
         view["true_solar"] = binfo["true_solar"]
-    return {"bazi": view}
+    return {
+        "bazi": view,
+        "meta": {
+            "conventions": {
+                "bazi": "北京时间；立春换年、十二节换月；日界 23:00 换日（晚子时用次日日柱）；农历用定气定朔",
+            },
+        },
+    }
 
 
 def make_ziwei(args, parser, binfo, now, require_hour=True):
@@ -431,11 +486,25 @@ def cmd_all(args, parser):
 # 输出
 # ---------------------------------------------------------------------------
 
+def attach_common_meta(out, args):
+    mode = getattr(args, "mode", "auto") or "auto"
+    meta = out.setdefault("meta", {})
+    meta.setdefault("tool", "sanming-hecan")
+    meta.setdefault("version", VERSION)
+    meta["command"] = args.command
+    meta["output_mode"] = mode
+    meta["mode_guidance"] = MODE_GUIDANCE[mode]
+    return out
+
+
 def render_markdown(out):
     lines = ["# 三命合参 · 排盘/起卦事实单", ""]
     meta = out.get("meta") or {}
     if meta.get("analysis_datetime"):
         lines.append("- 分析时间：%s" % meta["analysis_datetime"])
+    if meta.get("output_mode"):
+        mode = meta["output_mode"]
+        lines.append("- 解读模式：%s" % MODE_LABELS.get(mode, mode))
     if out.get("bazi"):
         lines.append("")
         lines.append(bv.format_bazi_text(out["bazi"]))
@@ -458,7 +527,8 @@ def render_markdown(out):
             lines.append("- " + w)
     lines.append("")
     lines.append("---")
-    lines.append("> 以上只是排盘/卦象事实单，不是最终断语。请按 SKILL.md 的《合参解读协议》逐条取证、引古籍、标冲突、给条件化结论；不迎合、不恐吓、不编造引文。")
+    footer = meta.get("mode_guidance") or MODE_GUIDANCE["auto"]
+    lines.append("> " + footer)
     return "\n".join(lines)
 
 
@@ -503,6 +573,17 @@ def build_parser():
         p.add_argument("--leap-rule", choices=["fix", "same"], default="fix",
                        help="紫微闰月：fix=前十五作本月、十六起作下月（默认）；same=通作本月")
 
+    def add_output_opts(p):
+        p.add_argument(
+            "--mode",
+            type=parse_mode,
+            default="auto",
+            metavar="{auto,developer,querent}",
+            help="解读输出模式标记：auto（默认自动路由）、developer（别名 dev/full，开发者完整解读）、querent（别名 plain/user，询问者纯文字输出）",
+        )
+        p.add_argument("--format", choices=["markdown", "json"], default="markdown")
+        p.add_argument("--out", help="写入文件路径")
+
     p = sub.add_parser("all", help="综合排盘：八字+紫微，可选同时起梅花卦/六爻卦")
     add_birth_opts(p)
     p.add_argument("--question", help="所问事项（供梅花/六爻与合参使用）")
@@ -516,18 +597,15 @@ def build_parser():
     p.add_argument("--liuyao-time", help="六爻起卦时刻 'YYYY-MM-DD HH:MM'（默认分析时刻）")
     p.add_argument("--liuyao-category", help="六爻问事类别（求财/事业/婚姻男/婚姻女/考试/疾病/出行/失物等）")
     p.add_argument("--liuyao-gender", choices=["男", "女"], help="婚姻/感情占的性别（以定用神）")
-    p.add_argument("--format", choices=["markdown", "json"], default="markdown")
-    p.add_argument("--out", help="写入文件路径")
+    add_output_opts(p)
 
     p = sub.add_parser("bazi", help="仅排八字并附客观关系事实")
     add_birth_opts(p)
-    p.add_argument("--format", choices=["markdown", "json"], default="markdown")
-    p.add_argument("--out", help="写入文件路径")
+    add_output_opts(p)
 
     p = sub.add_parser("ziwei", help="仅排紫微斗数命盘")
     add_birth_opts(p)
-    p.add_argument("--format", choices=["markdown", "json"], default="markdown")
-    p.add_argument("--out", help="写入文件路径")
+    add_output_opts(p)
 
     p = sub.add_parser("meihua", help="梅花易数起卦与体用互变分析")
     p.add_argument("--question", help="所问事项")
@@ -539,8 +617,7 @@ def build_parser():
     p.add_argument("--lower", choices=list(mh.TRIGRAMS), help="指定下卦")
     p.add_argument("--moving", type=int, choices=[1, 2, 3, 4, 5, 6], help="动爻：1=初爻…6=上爻")
     p.add_argument("--hexagram", help="指定本卦卦名（如 革），须同时给 --moving；上卦/下卦由卦名确定")
-    p.add_argument("--format", choices=["markdown", "json"], default="markdown")
-    p.add_argument("--out", help="写入文件路径")
+    add_output_opts(p)
 
     p = sub.add_parser("liuyao", help="六爻纳甲排盘")
     p.add_argument("--question", help="所问事项")
@@ -549,8 +626,7 @@ def build_parser():
     p.add_argument("--toss", action="store_true", help="未给 --lines 时模拟掷币起卦（不推荐代替亲掷）")
     p.add_argument("--time", help="起卦时刻 'YYYY-MM-DD HH:MM'（默认当前北京时间）")
     p.add_argument("--gender-for-marriage", choices=["男", "女"], help="婚姻/感情占的性别")
-    p.add_argument("--format", choices=["markdown", "json"], default="markdown")
-    p.add_argument("--out", help="写入文件路径")
+    add_output_opts(p)
     return parser
 
 
@@ -574,6 +650,7 @@ def main(argv=None):
             parser.error("未知命令")
     except argparse.ArgumentTypeError as exc:
         parser.error(str(exc))
+    attach_common_meta(out, args)
     emit(out, getattr(args, "format", "markdown"), getattr(args, "out", None))
 
 

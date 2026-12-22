@@ -402,6 +402,67 @@ class QuoteAndCliTests(unittest.TestCase):
         for kw in ["八字", "紫微斗数", "梅花易数", "六爻"]:
             self.assertIn(kw, front)
 
+    def test_cli_modes_and_aliases(self):
+        base = [sys.executable, str(CLI), "bazi", "--solar", "1990-05-15",
+                "--hour", "12:00", "--sex", "男", "--now", "2026-12-21"]
+        # default auto
+        p_auto = subprocess.run(base + ["--format", "json"],
+                                capture_output=True, text=True, encoding="utf-8", check=True)
+        d_auto = json.loads(p_auto.stdout)
+        self.assertEqual(d_auto["meta"]["output_mode"], "auto")
+        self.assertEqual(d_auto["meta"]["command"], "bazi")
+        # developer & aliases
+        for flag in ("developer", "dev", "full"):
+            p = subprocess.run(base + ["--mode", flag, "--format", "json"],
+                               capture_output=True, text=True, encoding="utf-8", check=True)
+            d = json.loads(p.stdout)
+            self.assertEqual(d["meta"]["output_mode"], "developer")
+        p_dev_md = subprocess.run(base + ["--mode", "developer", "--format", "markdown"],
+                                  capture_output=True, text=True, encoding="utf-8", check=True)
+        self.assertIn("开发者完整解读模式", p_dev_md.stdout)
+        self.assertIn("当前指定【开发者完整模式】", p_dev_md.stdout)
+        # querent & aliases across subcommands
+        for flag in ("querent", "plain", "user"):
+            p = subprocess.run(
+                [sys.executable, str(CLI), "meihua", "--numbers", "27,43",
+                 "--mode", flag, "--format", "json"],
+                capture_output=True, text=True, encoding="utf-8", check=True)
+            d = json.loads(p.stdout)
+            self.assertEqual(d["meta"]["output_mode"], "querent")
+        p_q_md = subprocess.run(base + ["--mode", "querent", "--format", "markdown"],
+                                capture_output=True, text=True, encoding="utf-8", check=True)
+        self.assertIn("询问者纯文字模式", p_q_md.stdout)
+        self.assertIn("不得直接展示给询问者", p_q_md.stdout)
+        self.assertIn("当前指定【询问者纯文字模式】", p_q_md.stdout)
+        # invalid mode -> exit code 2
+        p_bad = subprocess.run(base + ["--mode", "invalid_mode"],
+                               capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(p_bad.returncode, 2)
+
+    def test_dual_mode_docs_and_querent_example(self):
+        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        proto = (ROOT / "references" / "interpretation-protocol.md").read_text(encoding="utf-8")
+        for doc in (skill, proto):
+            self.assertIn("developer", doc)
+            self.assertIn("querent", doc)
+            self.assertIn("零 Markdown", doc)
+        qtxt = (ROOT / "examples" / "sample_interpretation_querent.txt").read_text(encoding="utf-8")
+        self.assertGreaterEqual(len(qtxt.strip()), 400)
+        # 严格零 Markdown 校验
+        for bad_md in ("#", "**", "*", "`", "|", ">", "---", "- ["):
+            self.assertNotIn(bad_md, qtxt, msg="querent example contains Markdown token: %s" % bad_md)
+        for line in qtxt.splitlines():
+            s = line.lstrip()
+            self.assertFalse(s.startswith(("- ", "• ", "1. ", "2. ")), msg="list marker found: %s" % line)
+        # 不泄露术数黑话、古籍书名号或工程字段
+        for jargon in ("庚午", "辛巳", "庚辰", "壬午", "七杀", "自刑", "三方四正", "化忌",
+                       "空宫", "地空", "体用", "用克体", "官鬼", "旬空", "月破",
+                       "合参矩阵", "置信度", "可证伪", "《", "》", "--dst-clock", "sanming.py"):
+            self.assertNotIn(jargon, qtxt, msg="querent example leaks jargon: %s" % jargon)
+        # 保留核心反迎合结论、时间边界提醒与现实声明
+        for must_have in ("裸辞", "2027", "夏令时", "不是科学预测"):
+            self.assertIn(must_have, qtxt)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

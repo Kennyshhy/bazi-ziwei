@@ -1,9 +1,9 @@
-# 三命合参（sanming-hecan）· 整合技能 v1.0.0
+# 三命合参（sanming-hecan）· 整合技能 v1.1.0
 
 > 融合**四柱八字 + 紫微斗数 + 梅花易数 + 六爻纳甲**的排盘与综合解读技能。  
-> 只输出可核验的“盘面/卦象事实单”，由 Agent 按 `SKILL.md` 与 `references/` 的古籍规则进行**不迎合、严谨、条件化**的解读。
+> 脚本只输出可核验的“盘面/卦象事实单”，由 Agent 按 `SKILL.md` 与 `references/` 的古籍规则在内部完成**不迎合、严谨、条件化**的取证，再按**双模式**输出：面向普通询问者的**严格零 Markdown 纯文字白话版**，或面向开发者的**完整结构化证据解读版**。
 >
-> GitHub 仓库：https://github.com/Kennyshhy/sanming-hecan
+> GitHub 仓库：https://github.com/Kennyshhy/bazi-ziwei
 
 ---
 
@@ -17,6 +17,10 @@
   3. **梅花易数**：年月日时起卦、两数起卦、物数占、指定卦；主/互/变卦、体用、体之互/用之互、生克链、旺衰、周易卦爻辞、十八类占原文、应期规则。
   4. **六爻纳甲**：京房八宫、世应、纳甲、六亲、六神、月建日辰、旬空月破、伏神、用神/原神/忌神/仇神、动变回头生克冲合。
 - 解读协议：**不迎合、不恐吓、不编造古籍、不把术数当科学预测**；每条规定都有可核验的古籍引文（`references/classical-quotes.md`，68 条）。
+- **双模式输出**（同一套排盘与取证底线，两套呈现层）：
+  - **询问者纯文字模式（`querent`，普通提问默认）**：严格零 Markdown 纯文本、全白话转译，无 `#`/`**`/表格/列表符号，不甩术数黑话、古籍原文与脚本字段，可直接复制发微信或给本人阅读。
+  - **开发者完整解读模式（`developer`）**：结构化 Markdown 完整解读，展示运行口径与复现参数、逐体系盘面证据、可核验古籍原文、合参矩阵、置信度、反证与可证伪校准点。
+  - **智能路由与同盘互转**：未显式指定时，日常提问默认进询问者纯文字版，涉及术语/古籍/排盘核对/调试语境自动切开发者完整版；支持一句话在两种模式间互转而不重新起卦。
 
 ---
 
@@ -45,8 +49,10 @@ cp -r sanming-hecan ~/.claude/skills/sanming-hecan
 ## 3. 快速使用
 
 ```bash
-# 综合命盘（八字 + 紫微）
+# 综合命盘（八字 + 紫微；可选 --mode auto|developer|querent）
 python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --place 北京 --now 2026-12-21
+python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --place 北京 --now 2026-12-21 --mode developer
+python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --place 北京 --now 2026-12-21 --mode querent
 
 # 只排八字 / 只排紫微
 python scripts/sanming.py bazi  --solar 1990-05-15 --shichen 午 --sex 男
@@ -69,7 +75,10 @@ python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --now 20
   --liuyao-lines "6,7,8,9,7,8" --liuyao-category 事业 --format json --out chart.json
 ```
 
-在 Agent 对话中直接说：“帮我排八字和紫微斗数，出生 1990 年 5 月 15 日中午 12 点，男，北京，想看看 2026 年事业和是否适合换工作”，或“我摇了六爻，数字是 6,7,8,9,7,8，问这次面试能否通过”，技能会自动触发。
+在 Agent 对话中直接说：
+- 普通问事（默认进入**询问者纯文字模式**）：“我 1990 年 5 月 15 日中午 12 点出生，男，北京，帮我看看 2026 年事业和适不适合换工作”
+- 专业核对（自动或显式进入**开发者完整模式**）：“用开发者模式排 1990-05-15 12:00 男命，核对八字旺衰、紫微四化叠宫，并附古籍依据与合参矩阵”
+- 同盘切换：“把刚才的解读转成给本人看得懂的纯文字版” 或 “展开成开发者完整版让我核对盘面依据”（复用同一排盘/卦象，不重新起卦）
 
 ### 常用选项
 
@@ -84,6 +93,7 @@ python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --now 20
 | `--deceased-year YYYY` | 已故者：流年只列到该年 |
 | `--ziwei-year lunar|lichun` | 紫微分年口径（默认农历正月初一；可选立春） |
 | `--leap-rule fix|same` | 紫微闰月口径（默认前十五作本月、十六起作下月） |
+| `--mode auto|developer|querent` | 解读模式标记（默认 `auto` 自动路由；`developer` 别名 `dev`/`full`，`querent` 别名 `plain`/`user`） |
 | `--format markdown|json` | 输出格式 |
 | `--out FILE` | 写入文件 |
 
@@ -114,17 +124,18 @@ sanming-hecan/
 │   ├── calendar/lunar_1899_2101.json     # 农历查表
 │   └── classics/{zhouyi,meihua_classic,quotes}.json
 ├── references/
-│   ├── interpretation-protocol.md        # 反迎合、证据分级、冲突处理、输出模板
+│   ├── interpretation-protocol.md        # 双模式模板、术语白话转译、反迎合、证据分级、冲突处理
 │   ├── bazi.md · ziwei.md · meihua.md · liuyao.md
 │   ├── cross-system.md                   # 合参规则
 │   ├── classical-quotes.md               # 68 条古籍引文（可核验）
 │   └── sources.md                        # 版本、校勘、验证与局限
 ├── tests/
-│   ├── test_sanming.py                   # 28 项 unittest
+│   ├── test_sanming.py                   # 回归与双模式校验测试
 │   └── fixtures/ziwei_iztro_ref.json     # iztro 2.5.0 对照样例
 └── examples/
     ├── sample_fact_sheet.md              # 示例事实单（由脚本生成）
-    └── sample_interpretation.md          # 示例完整解读（展示反迎合与合参写法）
+    ├── sample_interpretation.md          # 示例：开发者完整解读版（结构化 Markdown）
+    └── sample_interpretation_querent.txt # 示例：询问者纯文字版（同盘严格零 Markdown 白话）
 ```
 
 ---
@@ -136,14 +147,14 @@ cd sanming-hecan
 python -m unittest discover -s tests -v
 ```
 
-当前结果：**28 项测试全部通过**（仅标准库）。覆盖：
+当前结果：**30 项测试全部通过**（仅标准库）。覆盖：
 
 - 八字：1990-05-15 午时男命四柱/顺排/起运/大运；立春换年；晚子时换日；六字（时辰未知）；农历往返；1985-02-10 农历月序修正；2023 闰二月。
 - 紫微：10 组日期/时辰/性别（含晚子时、春节前后、闰月附近）与 iztro 2.5.0 对照命宫/身宫/五行局/十四主星/十四辅星/四化/庙旺/38 杂曜/大限全部通过（仅“七杀在酉”亮度版本异文单列说明）；大限顺逆、流年、格局。
 - 梅花：《观梅占》锚点（泽火革 → 互天风姤 → 变泽山咸）；时间起卦；两数起卦；六十四卦数据完整性；3 处底本异文校正。
 - 六爻：乾/坤纳甲六亲六神世应；泽水困之泽水节（月建、日辰、旬空、月破、动变回头生）；八宫卦名表；参数校验。
 - 引文库：数量、字段完整、无残留坏字符。
-- CLI：`all` JSON/Markdown、真太阳时 + 夏令时、单命令、农历与阳历一致。
+- CLI：`all` JSON/Markdown、真太阳时 + 夏令时、单命令、农历与阳历一致、`--mode` 双模式（含 `dev/full/plain/user` 别名与非法值报错）及询问者纯文字示例的零 Markdown / 去术语自动校验。
 
 > 详细来源、校勘、农历查表验证和已知局限见 `references/sources.md`。
 
@@ -151,7 +162,7 @@ python -m unittest discover -s tests -v
 
 ## 6. 设计原则（为什么不是“赛博算命”）
 
-1. **事实单与解读分离**：脚本只给盘面/卦象事实与客观关系；不自动输出“吉凶分数”或“你命很好/很差”。所有结论由 Agent 按古籍规则与证据分级写出。
+1. **事实单与解读分离，取证与呈现解耦**：脚本只给盘面/卦象事实与客观关系，不自动输出“吉凶分数”或“你命很好/很差”；Agent 在内部统一按古籍规则取证，再按受众切换“开发者完整 Markdown”或“询问者零 Markdown 纯文字白话”输出，不因通俗化而牺牲严谨度。
 2. **不迎合**：`references/interpretation-protocol.md` 明确禁语表、反迎合规则、置信度与冲突处理；盘面不利必须直说并给条件与替代路径。
 3. **古籍可核验**：68 条引文全部来自维基文库公有领域校本，标注书名/篇名；周易 64 卦含卦辞、爻辞、大象；梅花 18 类占附原文；不允许编造。
 4. **修正上游硬伤**：紫微原项目天府公式、十二宫方向、火铃起法、格局检测均有误；八字上游农历在个别年份月序错误（如 1985-02-10）；本包全部修正并加测试。
