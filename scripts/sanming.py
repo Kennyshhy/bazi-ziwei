@@ -33,7 +33,7 @@ import ziwei_core as zw  # noqa: E402
 import meihua_core as mh  # noqa: E402
 import liuyao_core as ly  # noqa: E402
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 ZHI = "子丑寅卯辰巳午未申酉戌亥"
 SHICHEN_MID = {"子": 0, "丑": 2, "寅": 4, "卯": 6, "辰": 8, "巳": 10,
                "午": 12, "未": 14, "申": 16, "酉": 18, "戌": 20, "亥": 22}

@@ -609,6 +609,21 @@ class QuoteAndCliTests(unittest.TestCase):
         for must_have in ("裸辞", "2027", "夏令时", "不是科学预测"):
             self.assertIn(must_have, qtxt)
 
+    def test_mode_open_question_and_interactive_protocol_docs(self):
+        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        proto = (ROOT / "references" / "interpretation-protocol.md").read_text(encoding="utf-8")
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        for kw in ("开局", "开发者模式", "询问者模式", "全局", "校准"):
+            self.assertIn(kw, skill)
+            self.assertIn(kw, proto)
+        self.assertIn("先询问", skill)
+        self.assertIn("逐步", skill)
+        self.assertIn("未做现实校准", skill)
+        self.assertIn("未做现实校准", proto)
+        self.assertIn("直接给结论", proto)
+        self.assertIn("开局先问模式", readme)
+        self.assertIn("逐步互动解读", readme)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
