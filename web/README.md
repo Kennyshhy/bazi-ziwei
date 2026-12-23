@@ -1,6 +1,6 @@
 # 三命合参 · 可交互排盘台（本地 Web）
 
-以技能包 [`sanming-hecan` v1.3.0](https://github.com/Kennyshhy/bazi-ziwei) 为唯一推演后端的本地网页：
+以技能包 [`sanming-hecan` v1.4.0](https://github.com/Kennyshhy/bazi-ziwei) 为唯一推演后端的本地网页：
 四柱八字、紫微斗数、梅花易数、六爻纳甲、古籍典藏，全部在一页之内完成。
 
 - **纯本地**：只监听 `127.0.0.1`，不访问外网、不加载 CDN/字体/统计脚本；出生信息只在本机内存里交给 Python 脚本处理。
@@ -191,7 +191,7 @@ web/
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/health` | `{ok: true, skill: "sanming-hecan", version: "1.3.0"}` |
+| GET | `/api/health` | `{ok: true, skill: "sanming-hecan", version: "1.4.0"}` |
 | GET | `/api/meta` | 技能元信息：`name`、`version`、`repo`、`shichen[12]`、`trigrams[8]`、`meihuaCategories[18]`、`liuyaoCategories[21]` |
 | GET | `/api/classics` | 古籍资料：`quoteGroups`、`quoteSources`、`quoteNote`、`categoryExcerpts`、`keyExcerpts`、`zhouyi[64]` |
 | POST | `/api/chart` | 排盘（八字 + 紫微），返回 `{meta, bazi, ziwei, supplement}`；`supplement` 为七项页面补算 |
