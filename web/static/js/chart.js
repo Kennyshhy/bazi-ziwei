@@ -1,0 +1,2210 @@
+// 三命合参 · 命盘（四柱八字 + 紫微斗数）
+// 页面只负责把脚本输出整理成可读的盘面；所有排盘数据均来自 /api/chart（sanming.py all）。
+
+import {
+  $, $$, esc, postJSON, copyText, downloadText, toast, openModal,
+  initSeg, todayStr, EL_CLASS, GAN_ELEMENT, ZHI_ELEMENT, elClassOf,
+} from "./util.js";
+import { getMode, onModeChange, openModeGate } from "./mode.js";
+
+const PILLAR_DEFS = [
+  ["year", "年柱"],
+  ["month", "月柱"],
+  ["day", "日柱"],
+  ["hour", "时柱"],
+];
+
+// 紫微十二宫在 4×4 盘面上的位置：pos 0..11 自寅宫起顺时针
+const GRID_POS = {
+  0: [4, 1], 1: [3, 1], 2: [2, 1], 3: [1, 1],
+  4: [1, 2], 5: [1, 3], 6: [1, 4], 7: [2, 4],
+  8: [3, 4], 9: [4, 4], 10: [4, 3], 11: [4, 2],
+};
+const WX_ORDER = ["木", "火", "土", "金", "水"];
+const SIHUA_ORDER = ["禄", "权", "科", "忌"];
+const ZW_LAYERS = ["birth", "daxian", "liunian"];
+
+const EXAMPLES = {
+  sample1: {
+    calendar: "solar", date: "1990-05-15", leap: false, timeMode: "hour", hour: "12:00",
+    shichen: "午", sex: "男", place: "北京", trueSolar: false, longitude: "",
+    dstPolicy: "auto", ziweiYear: "lunar", leapRule: "fix", sihuaVariant: "standard", deceasedYear: "",
+  },
+  sample2: {
+    calendar: "solar", date: "1995-08-20", leap: false, timeMode: "hour", hour: "08:30",
+    shichen: "辰", sex: "女", place: "", trueSolar: false, longitude: "",
+    dstPolicy: "auto", ziweiYear: "lunar", leapRule: "fix", sihuaVariant: "standard", deceasedYear: "",
+  },
+};
+
+const state = {
+  payload: null,     // 最近一次成功提交的请求体（事实单沿用同一口径）
+  data: null,        // { meta, bazi, ziwei, supplement }
+  zwLayer: "birth",
+  zwSelectedPos: null,
+  showMinor: false,
+  selectedDayun: 0,
+  busy: false,
+  chartSource: null, // 当前 state.data 由哪边排出："global"（表单）| "querent"（问答）
+  querent: null,     // 询问者对话：{ step, answers, log, error, completed }
+};
+
+const SHICHEN = [
+  ["子", "子时（23:00–01:00）"],
+  ["丑", "丑时（01:00–03:00）"],
+  ["寅", "寅时（03:00–05:00）"],
+  ["卯", "卯时（05:00–07:00）"],
+  ["辰", "辰时（07:00–09:00）"],
+  ["巳", "巳时（09:00–11:00）"],
+  ["午", "午时（11:00–13:00）"],
+  ["未", "未时（13:00–15:00）"],
+  ["申", "申时（15:00–17:00）"],
+  ["酉", "酉时（17:00–19:00）"],
+  ["戌", "戌时（19:00–21:00）"],
+  ["亥", "亥时（21:00–23:00）"],
+];
+
+let segCal = null;
+let segTime = null;
+let segSex = null;
+const emptyHtml = { global: "", querent: "" };
+
+function makeQuerentState() {
+  return {
+    step: 0,
+    answers: {
+      question: "",
+      calendar: "solar",
+      date: "",
+      leap: false,
+      timeMode: "hour",
+      hour: "12:00",
+      shichen: "午",
+      sex: "",
+      place: "",
+    },
+    log: [],       // [{ step, q, a }]
+    error: "",
+    completed: false,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 初始化
+// ---------------------------------------------------------------------------
+
+export function initChartView() {
+  const form = $("#chartForm");
+  if (!form) return;
+
+  const nowInput = $("#chartNow");
+  if (nowInput && !nowInput.value) nowInput.value = todayStr();
+
+  segCal = initSeg(form, "calendar", syncChartForm);
+  segTime = initSeg(form, "timeMode", syncChartForm);
+  segSex = initSeg(form, "sex");
+
+  const ts = $("#chartTrueSolar");
+  if (ts) ts.addEventListener("change", syncChartForm);
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    runChart();
+  });
+
+  const result = $("#chartResult");
+  if (result) {
+    result.addEventListener("click", onResultClick);
+    result.addEventListener("change", onResultChange);
+  }
+
+  // 保存两个空状态模板，之后重绘（切换模式 / 重新开始）可以复用
+  const ge = $("#chartEmpty");
+  const qe = $("#querentEmpty");
+  if (ge) {
+    emptyHtml.global = emptyMarkupOf(ge);
+    ge.hidden = true;
+  }
+  if (qe) {
+    emptyHtml.querent = emptyMarkupOf(qe);
+    qe.hidden = true;
+  }
+
+  if (!state.querent) state.querent = makeQuerentState();
+  initQuerentPanel();
+  onModeChange((mode) => {
+    syncChartModeUI(mode);
+    // 从询问者流程切到全局：让表单同步为当前这张盘，避免表单还停在之前手填的旧日期
+    if (mode === "global" && state.chartSource === "querent" && state.payload) fillChartForm(state.payload);
+    if (state.data) renderChart();
+    else if (mode === "global" || mode === "querent") renderEmptyState(mode === "global");
+  });
+
+  syncChartForm();
+  syncChartModeUI(getMode());
+}
+
+function emptyMarkupOf(el) {
+  const clone = el.cloneNode(true);
+  clone.hidden = false;
+  clone.removeAttribute("hidden");
+  return clone.outerHTML;
+}
+
+function syncChartModeUI(mode) {
+  const global = mode === "global";
+  const querent = mode === "querent";
+  const form = $("#chartForm");
+  if (form) form.hidden = !global;
+  const panel = $("#querentPanel");
+  if (panel) panel.hidden = !querent;
+  if (querent) renderQuerentPanel();
+}
+
+function renderEmptyState(global) {
+  const root = $("#chartResult");
+  if (!root) return;
+  const html = global ? emptyHtml.global : emptyHtml.querent;
+  root.innerHTML = html || `<div class="card empty-state"><h2>${global ? "输入出生信息开始排盘" : "在左侧回答问题开始排盘"}</h2></div>`;
+}
+
+function syncChartForm() {
+  const calendar = segCal ? segCal.get() : "solar";
+  const timeMode = segTime ? segTime.get() : "hour";
+
+  const leapWrap = $("#leapWrap");
+  if (leapWrap) leapWrap.hidden = calendar !== "lunar";
+
+  const hourWrap = $("#hourWrap");
+  if (hourWrap) hourWrap.hidden = timeMode !== "hour";
+
+  const shichenWrap = $("#shichenWrap");
+  if (shichenWrap) shichenWrap.hidden = timeMode !== "shichen";
+
+  const lonWrap = $("#lonWrap");
+  const ts = $("#chartTrueSolar");
+  if (lonWrap) lonWrap.hidden = !(ts && ts.checked);
+
+  // 阳历用原生日期控件；农历日期无法用公历日历选择，改为文本框输入 YYYY-MM-DD
+  const dateInput = $("#chartDate");
+  if (dateInput) {
+    if (calendar === "lunar") {
+      if (dateInput.type !== "text") dateInput.type = "text";
+      dateInput.placeholder = "农历日期 YYYY-MM-DD，如 1990-04-21";
+      dateInput.maxLength = 10;
+      dateInput.setAttribute("inputmode", "numeric");
+    } else {
+      if (dateInput.type !== "date") dateInput.type = "date";
+      dateInput.placeholder = "";
+      dateInput.removeAttribute("maxlength");
+      dateInput.removeAttribute("inputmode");
+    }
+  }
+}
+
+function readPayload() {
+  const calendar = segCal ? segCal.get() || "solar" : "solar";
+  const timeMode = segTime ? segTime.get() || "hour" : "hour";
+  const hourRaw = (($("#chartHour") || {}).value || "").trim();
+  return {
+    calendar,
+    date: (($("#chartDate") || {}).value || "").trim(),
+    leap: calendar === "lunar" ? !!($("#chartLeap") || {}).checked : false,
+    timeMode,
+    hour: hourRaw.slice(0, 5),
+    shichen: ($("#chartShichen") || {}).value || "午",
+    sex: (segSex && segSex.get()) || "男",
+    now: (($("#chartNow") || {}).value || "").trim(),
+    place: (($("#chartPlace") || {}).value || "").trim(),
+    trueSolar: !!($("#chartTrueSolar") || {}).checked,
+    longitude: (($("#chartLongitude") || {}).value || "").trim(),
+    dstPolicy: ($("#chartDst") || {}).value || "auto",
+    ziweiYear: ($("#chartZiweiYear") || {}).value || "lunar",
+    leapRule: ($("#chartLeapRule") || {}).value || "fix",
+    sihuaVariant: ($("#chartSihua") || {}).value || "standard",
+    deceasedYear: (($("#chartDeceased") || {}).value || "").trim(),
+  };
+}
+
+function validateChartPayload(p) {
+  const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  if (!DATE_RE.test(p.date)) return "请填写出生日期（YYYY-MM-DD）";
+  const parts = p.date.split("-").map(Number);
+  const y = parts[0], m = parts[1], d = parts[2];
+  if (y < 1500 || y > 2500) return "出生年份需在 1500–2500 之间（技能查表范围）";
+  if (p.calendar === "solar") {
+    const dt = new Date(y, m - 1, d);
+    if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return "出生日期不是有效的阳历日期";
+  } else if (m < 1 || m > 12 || d < 1 || d > 30) {
+    return "农历日期格式应为 YYYY-MM-DD，月 1–12、日 1–30";
+  }
+  if (p.timeMode === "hour" && !/^\d{2}:\d{2}$/.test(p.hour)) return "请填写出生钟点（HH:MM）";
+  if (p.now) {
+    if (!DATE_RE.test(p.now)) return "分析日期格式应为 YYYY-MM-DD";
+    const ny = Number(p.now.slice(0, 4));
+    if (ny < 1500 || ny > 2500) return "分析日期年份需在 1500–2500 之间";
+  }
+  if (p.trueSolar) {
+    const lon = parseFloat(p.longitude);
+    if (p.longitude === "" || Number.isNaN(lon)) return "启用真太阳时校正时请填写出生地经度（东经为正，如 116.4）";
+    if (lon < -180 || lon > 180) return "经度应在 -180 到 180 之间";
+  }
+  return "";
+}
+
+async function runChart(overrides) {
+  if (state.busy) return;
+  const mode = getMode();
+  if (mode !== "global" && mode !== "querent") return;
+  const errEl = $("#chartErr");
+  hideError(errEl);
+
+  const base = readPayload();
+  const payload = overrides ? { ...base, ...overrides } : base;
+  const msg = validateChartPayload(payload);
+  if (msg) {
+    showError(errEl, msg);
+    return;
+  }
+
+  setChartBusy(true);
+  try {
+    // 全局模式传 developer、询问者模式传 querent；脚本仅记录 output_mode，不改变盘面事实
+    const data = await postJSON("/api/chart", { ...payload, mode: mode === "global" ? "developer" : "querent" });
+    state.payload = payload; // 不保存 mode，切换模式后事实单仍按同一盘重出
+    state.data = data;
+    state.chartSource = "global";
+    // 全局表单排出的新盘会替换当前结果：旧的一轮询问者问答不再对应当前盘，重置成新一轮
+    state.querent = makeQuerentState();
+    state.zwLayer = "birth";
+    state.zwSelectedPos = null;
+    state.showMinor = false;
+    const timeline = (data && data.bazi && data.bazi.dayun && data.bazi.dayun.timeline) || [];
+    let idx = timeline.findIndex((t) => t.is_current);
+    state.selectedDayun = idx >= 0 ? idx : 0;
+
+    // 切换流年时，成功后才把「分析日期」写回表单，保持表单与结果口径一致
+    if (overrides && overrides.now) {
+      const nowInput = $("#chartNow");
+      if (nowInput) nowInput.value = overrides.now;
+    }
+
+    renderChart();
+
+    const res = $("#chartResult");
+    if (res && window.matchMedia && window.matchMedia("(max-width: 1080px)").matches) {
+      res.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  } catch (err) {
+    const text = (err && err.message) || "排盘失败";
+    showError(errEl, text);
+    toast(text, { error: true });
+  } finally {
+    setChartBusy(false);
+  }
+}
+
+function setChartBusy(busy) {
+  state.busy = busy;
+  const btn = $("#chartSubmit");
+  if (btn) {
+    btn.disabled = busy;
+    btn.innerHTML = busy ? '<span class="spinner"></span> 排盘中…' : "开始排盘";
+  }
+  const qbtn = $("#querentSubmit");
+  if (qbtn) {
+    qbtn.disabled = busy;
+    qbtn.innerHTML = busy ? '<span class="spinner"></span> 排盘中…' : "开始排盘";
+  }
+}
+
+function showError(el, message) {
+  if (!el) return;
+  el.textContent = message;
+  el.hidden = false;
+}
+
+function hideError(el) {
+  if (!el) return;
+  el.hidden = true;
+  el.textContent = "";
+}
+
+// ---------------------------------------------------------------------------
+// 示例 / 表单回填
+// ---------------------------------------------------------------------------
+
+function setValue(sel, v) {
+  const el = $(sel);
+  if (el) el.value = v;
+}
+
+function setChecked(sel, v) {
+  const el = $(sel);
+  if (el) el.checked = !!v;
+}
+
+function fillChartForm(p) {
+  if (segCal) segCal.set(p.calendar || "solar");
+  if (segTime) segTime.set(p.timeMode || "hour");
+  if (segSex) segSex.set(p.sex || "男");
+  setValue("#chartDate", p.date || "");
+  setChecked("#chartLeap", p.leap);
+  setValue("#chartHour", p.hour || "");
+  setValue("#chartShichen", p.shichen || "午");
+  setValue("#chartNow", p.now || todayStr());
+  setValue("#chartPlace", p.place || "");
+  setChecked("#chartTrueSolar", p.trueSolar);
+  setValue("#chartLongitude", p.longitude === undefined || p.longitude === null ? "" : p.longitude);
+  setValue("#chartDst", p.dstPolicy || "auto");
+  setValue("#chartZiweiYear", p.ziweiYear || "lunar");
+  setValue("#chartLeapRule", p.leapRule || "fix");
+  setValue("#chartSihua", p.sihuaVariant || "standard");
+  setValue("#chartDeceased", p.deceasedYear === undefined || p.deceasedYear === null ? "" : p.deceasedYear);
+  syncChartForm();
+}
+
+function applyExample(name) {
+  const ex = EXAMPLES[name];
+  if (!ex) return;
+  fillChartForm({ ...ex, now: todayStr() });
+  runChart();
+}
+
+// ---------------------------------------------------------------------------
+// 渲染：总入口
+// ---------------------------------------------------------------------------
+
+function renderChart() {
+  const root = $("#chartResult");
+  if (!root) return;
+  const mode = getMode();
+  const data = state.data;
+  if (!data) {
+    renderEmptyState(mode === "global");
+    return;
+  }
+  if (mode === "global") {
+    root.innerHTML = `<div class="result-stack">${renderHead(data, { globalMode: true })}${renderBaziCard(data)}${renderZiweiCard(data)}</div>`;
+    updateDayunDetail();
+    updateZiweiBody();
+    return;
+  }
+  if (mode === "querent") {
+    // 询问者模式：只给简化事实头 + 纯文字摘要，不渲染技术盘面与全局工具
+    root.innerHTML = `<div class="result-stack">${renderHead(data, { globalMode: false })}${renderQuerentSummary(data)}</div>`;
+  }
+}
+
+function uniqueStrings(list) {
+  const out = [];
+  (list || []).forEach((s) => {
+    if (s && !out.includes(s)) out.push(s);
+  });
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 渲染：结果头部
+// ---------------------------------------------------------------------------
+
+function renderHead(data, { globalMode = true } = {}) {
+  const meta = data.meta || {};
+  const bz = data.bazi || {};
+  const zw = data.ziwei || {};
+  const input = bz.input || {};
+  const pillars = bz.pillars || {};
+  const gz = PILLAR_DEFS.map(([k]) => (pillars[k] ? `${pillars[k].gan || ""}${pillars[k].zhi || ""}` : "")).join(" ").trim();
+
+  const warns = uniqueStrings([...(meta.warnings || []), ...(bz.warnings || []), ...(zw.warnings || [])]);
+
+  const stats = [
+    ["公历", input.solar || (meta.birth_input && meta.birth_input.solar_input) || "—"],
+    ["农历", input.lunar || "—"],
+    ["时辰", input.shichen || "—"],
+    ["性别", input.sex || "—"],
+    ["出生地", input.place || "未填"],
+    ["分析日期", meta.analysis_datetime || "—"],
+    ["命主 / 身主", `${zw.ming_zhu || "—"} / ${zw.shen_zhu || "—"}`],
+    ["五行局", (zw.wuxing_ju && zw.wuxing_ju.name) || "—"],
+  ];
+
+  const conv = meta.conventions || {};
+  const bi = meta.birth_input || {};
+  const kv = [];
+  if (bi.solar_input) kv.push(["阳历输入", bi.solar_input]);
+  if (bi.lunar_input) kv.push(["农历输入", bi.lunar_input]);
+  if (bi.effective_datetime) kv.push(["生效时间", bi.effective_datetime]);
+  const dst = bi.dst;
+  if (dst) {
+    if (dst.applied) {
+      kv.push(["夏令时", `已减 1 小时（${dst.policy}，${dst.period}）：${dst.original_datetime} → ${dst.effective_datetime}`]);
+    } else if (dst.policy === "standard") {
+      kv.push(["夏令时", "standard：按标准时间，不换算"]);
+    } else {
+      kv.push(["夏令时", "未应用（不在 1986–1991 夏令时期间）"]);
+    }
+  }
+  const ts = bi.true_solar;
+  if (ts) {
+    kv.push(["真太阳时", `${ts.clock_time} → ${ts.true_solar_time}（经度 ${ts.longitude}°，经度差 ${ts.offset_minutes} 分，均时差 ${ts.equation_of_time_minutes} 分）`]);
+    if (ts.method) kv.push(["校正方法", ts.method]);
+  }
+  if (input.zishi_rule && input.zishi_rule !== "无") kv.push(["晚子时处理", input.zishi_rule]);
+  if (input.hour_unknown) kv.push(["出生钟点", "未知（仅按时辰）"]);
+
+  const convItems = [];
+  if (conv.bazi) convItems.push(["八字口径", conv.bazi]);
+  if (conv.ziwei && typeof conv.ziwei === "object") {
+    const labels = {
+      ziwei_year_boundary: "分年", leap_month_rule: "闰月", late_zi: "晚子时",
+      school: "流派", sihua_variant: "四化表", flying_sihua: "飞化",
+    };
+    Object.entries(conv.ziwei).forEach(([k, v]) => convItems.push([`紫微 · ${labels[k] || k}`, v]));
+  }
+  if (conv.calendar_note) convItems.push(["分年差异", conv.calendar_note]);
+  if (bz.dayun && bz.dayun.note) convItems.push(["大运岁数", bz.dayun.note]);
+
+  const supp = data.supplement || {};
+  const suppRows = supp.available && Array.isArray(supp.order)
+    ? supp.order.map((k) => (supp.items || {})[k]).filter(Boolean)
+    : [];
+  const title = globalMode ? "四柱八字 · 紫微斗数" : "排盘事实 · 纯文字摘要";
+  const actionBar = globalMode
+    ? `<div class="action-bar">
+        <button type="button" class="btn btn-sm" data-action="chart-factsheet">事实单 Markdown</button>
+        <button type="button" class="btn btn-sm" data-action="chart-copy-json">复制 JSON</button>
+        <button type="button" class="btn btn-sm" data-action="chart-download-json">下载 JSON</button>
+      </div>`
+    : "";
+  const fold = globalMode
+    ? `<details class="fold">
+      <summary>口径与计算说明</summary>
+      <div class="fold-body">
+        ${kv.length ? `<div class="kv-grid">${kv.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>` : ""}
+        ${convItems.length ? `<ul class="conv-list">${convItems.map(([k, v]) => `<li><b>${esc(k)}</b>${esc(v)}</li>`).join("")}</ul>` : ""}
+        ${suppRows.length ? `<div class="fold-sub">
+          <div class="fold-sub-title">辅助信息 · 七项补算依据 <small>本页按通行口径补算，脚本未输出，非古籍原文</small></div>
+          <ul class="supp-basis-list">${suppRows.map((it) => `<li><b>${esc(it.label)}：${esc(it.value || "—")}${it.sub ? `（${esc(it.sub)}）` : ""}</b><span>${esc(it.basis || "")}${it.note ? ` ${esc(it.note)}` : ""}</span></li>`).join("")}</ul>
+          <p class="disclaimer-note">${esc(supp.disclaimer || "")}</p>
+        </div>` : ""}
+        ${conv.disclaimer ? `<p class="disclaimer-note">${esc(conv.disclaimer)}</p>` : ""}
+      </div>
+    </details>`
+    : "";
+
+  return `<section class="card result-head${globalMode ? "" : " is-querent"}">
+    <div class="head-row">
+      <div>
+        <h2 class="result-title"><span>${esc(title)}</span><span class="gz">${esc(gz)}</span></h2>
+        <div class="result-sub">${esc([input.solar, input.shichen, input.sex, input.place].filter(Boolean).join(" · "))}</div>
+      </div>
+      ${actionBar}
+    </div>
+    ${warns.length ? `<div class="warn-box">${warns.map((w) => `<p><strong>提示</strong>${esc(w)}</p>`).join("")}</div>` : ""}
+    <div class="stat-grid">${stats.map(([k, v]) => `<div class="stat"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>
+    ${renderSupplement(data)}
+    ${fold}
+  </section>`;
+}
+
+// ---------------------------------------------------------------------------
+// 渲染：七项辅助信息（本页补算）
+// ---------------------------------------------------------------------------
+
+function renderSupplement(data) {
+  const supp = data && data.supplement;
+  if (!supp || !supp.available || !Array.isArray(supp.order) || !supp.order.length) return "";
+  const items = supp.items || {};
+  const cells = supp.order.map((key) => {
+    const it = items[key];
+    if (!it) return "";
+    const tip = [it.basis, it.note].filter(Boolean).join("；") || it.sub || "";
+    const label = it.label || key;
+    return `<button type="button" class="supp-cell" data-supp-key="${esc(key)}" aria-haspopup="dialog" aria-label="查看${esc(label)}的推算依据（${esc(it.value || "—")}）"${tip ? ` data-tip="${esc(tip)}"` : ""}>
+      <span class="supp-label">${esc(label)}<em class="supp-tag">补算</em></span>
+      <b class="supp-value">${esc(it.value || "—")}</b>
+      <span class="supp-sub">${esc(it.sub || "")}</span>
+    </button>`;
+  }).join("");
+  if (!cells) return "";
+  return `<div class="supp">
+    <div class="supp-head">
+      <div class="supp-title">辅助信息 <small>本页补算 · 脚本未输出</small></div>
+      <div class="supp-note">七项按通行口径补算（身宫／命宫为子平法，与紫微斗数的命宫／身宫不是同一体系）；仅作定位参考，不参与判断，也不作断语。点击任一格看推算依据。</div>
+    </div>
+    <div class="supp-grid" role="list" aria-label="七项辅助信息（本页补算）">${cells}</div>
+    <p class="supp-foot">${esc(supp.disclaimer || "以上七项由本页按通行口径补算，sanming.py 未输出，也非古籍原文；仅作定位与参考，不参与格局/用神判定，不作吉凶断语。")}</p>
+  </div>`;
+}
+
+function openSupplementModal(key) {
+  const supp = state.data && state.data.supplement;
+  if (!supp || !supp.items) return;
+  const it = supp.items[key];
+  if (!it) return;
+  const label = it.label || key;
+  const html = `<div class="ss-detail supp-detail">
+    <div class="ss-top">
+      <span class="tag tag-soft">本页补算 · 脚本未输出</span>
+      <span class="tag tag-soft">非古籍原文</span>
+      <span class="tag tag-soft">仅作参考 · 不作断语</span>
+    </div>
+    <section class="ss-sec">
+      <div class="ss-sec-title">${esc(label)} <small>${esc(it.sub || "")}</small></div>
+      <p class="ss-value-big">${esc(it.value || "—")}</p>
+      ${it.basis ? `<p class="ss-text">${esc(it.basis)}</p>` : ""}
+      ${it.note ? `<p class="ss-caution"><b>说明</b>${esc(it.note)}</p>` : ""}
+      <p class="ss-fine">本包技能脚本 sanming.py 不输出这一项；以上为通行口径的推算说明，仅供理解与定位。</p>
+    </section>
+    <section class="ss-sec ss-note">
+      <div class="ss-sec-title">口径提示</div>
+      <p class="ss-text">${esc(supp.disclaimer || "")}</p>
+      <p class="ss-fine">七项辅助信息不写入事实单，不参与格局与用神判断，也不单独断吉凶。</p>
+    </section>
+  </div>`;
+  const copy = [
+    `辅助信息 · ${label}`,
+    `结果：${it.value || "—"}${it.sub ? `（${it.sub}）` : ""}`,
+    "",
+    "【推算依据（本页按通行口径补算，脚本未输出，非古籍原文）】",
+    it.basis || "—",
+    ...(it.note ? ["", "【说明】", it.note] : []),
+    "",
+    "【口径提示】",
+    supp.disclaimer || "",
+    "不写入事实单，不参与格局/用神判断，不作吉凶断语。",
+  ].join("\n");
+  openModal({ title: `辅助信息 · ${label}`, html, copy });
+}
+
+// ---------------------------------------------------------------------------
+// 渲染：四柱八字
+// ---------------------------------------------------------------------------
+
+function parseShensha(line) {
+  const s = String(line || "").replace(/^\s*-\s*/, "").trim();
+  const parts = s.split(/\s*—\s*/);
+  return { name: parts[0] || "", where: parts[1] || "", how: parts[2] || "" };
+}
+
+// 神煞说明：本包古籍库（assets/classics）未收神煞专条，以下「作用」为现代通行释义整理，
+// 不是古籍原文；神煞只作旁证，不单独断吉凶，吉凶服从格局与用神（references/bazi.md §8）。
+const SHENSHA_INFO = {
+  天乙贵人: {
+    kind: "吉神",
+    what: "传统上视为贵人之首：象征易得他人相助、遇事有转圜余地，常与长辈、上级或专业人士的提携有关；落柱不同，所应的人事宫位也不同。",
+  },
+  天德: {
+    kind: "吉神",
+    what: "与月德并称「天月二德」。传统上象征性情宽厚、处事有回旋，遇事较易得到体谅与化解。",
+  },
+  月德: {
+    kind: "吉神",
+    what: "与天德同属福德类吉神，取月支三合之气；传统上象征温厚、少灾、易得人和。",
+  },
+  文昌: {
+    kind: "吉神",
+    what: "传统上主文采、学习与表达，常用来观察读书、考试、写作、文书方面的倾向；落在哪一柱，就结合该柱的人事场域看。",
+    caution: "文昌只说明有文书或学习上的助力倾向，不等于「必定功名」。",
+  },
+  学堂: {
+    kind: "吉神",
+    what: "传统上主求知与学业根基，象征对新知识有兴致、适合系统学习或钻研；常与文昌、词馆合看。",
+  },
+  词馆: {
+    kind: "吉神",
+    what: "传统上主文词、讲授与著述，象征表达、论辩或学术方面的潜力；与学堂同看更完整。",
+  },
+  将星: {
+    kind: "吉神",
+    what: "传统上象征统御、担当与组织力，常被看作能掌事、带团队的信号；落在不同柱位，要结合宫位与十神看是号召力还是责任压力。",
+  },
+  华盖: {
+    kind: "中性",
+    what: "传统上关联艺术、哲学、宗教、独处与钻研，象征精神世界或审美较丰富，也常表现为喜欢思考专业或形而上问题。",
+    caution: "不能一见华盖就断「出家」「孤僻」——它只是兴趣与气质的旁证，是否孤独要看全局与格局。",
+  },
+  驿马: {
+    kind: "中性",
+    what: "传统上主走动、迁移与变化，象征与远方、出行、交通、换环境有缘，也常用来观察外出发展或工作变动的倾向。",
+    caution: "动得顺不顺，要看用神喜忌与刑冲合会；不等于必然奔波劳碌。",
+  },
+  天医: {
+    kind: "中性",
+    what: "传统上关联医药、疗愈与调养，象征对身心、医术、保健较敏感或亲近，也作为观察健康议题的旁证。",
+    caution: "不能据此断疾病；健康问题请以医学检查与专业意见为准。",
+  },
+  禄神: {
+    kind: "吉神",
+    what: "传统上象征俸禄、资源、安定与自立，常用来观察收入、职位或身体根基的支撑。",
+    caution: "禄也要看喜忌：为喜用则得力，为忌则可能表现为守成或依赖。",
+  },
+  金舆: {
+    kind: "吉神",
+    what: "传统上主车马、交通与生活条件，象征出行、物质或家庭方面的便利与助力。",
+    caution: "属吉神类旁证，不单独断富贵或婚姻。",
+  },
+  羊刃: {
+    kind: "吉凶两论",
+    what: "传统上象征刚强、魄力、竞争与执行强度（又称「阳刃」），也代表遇事敢冲、抗压较强的一面。",
+    caution: "羊刃为喜为忌要结合身强身弱与格局看（羊刃亦可为用）；不宜一见羊刃就联系血光、暴力。",
+  },
+  劫煞: {
+    kind: "凶煞",
+    what: "传统上属凶煞类，象征耗损、争夺或突发变化，提醒留意资源分配、合同与竞争风险；格局有制时也可转化为果断与冲劲。",
+    caution: "只作风险提醒，不据此断灾祸。",
+  },
+  灾煞: {
+    kind: "凶煞",
+    what: "传统上属凶煞类，象征意外波折与安全、健康方面的提醒；现代更适合当作谨慎行事的提示。",
+    caution: "具体吉凶服从全局格局，不能据此断灾。",
+  },
+  亡神: {
+    kind: "凶煞",
+    what: "传统上属凶煞类，象征心神易散、思虑偏多或暗中耗损，也有「主谋略机变」的一说。",
+    caution: "只作心理与风险层面的旁证，不可用来断生死。",
+  },
+  "桃花/咸池": {
+    kind: "中性",
+    what: "传统上主人缘、魅力、审美与情感互动，也关联社交、表演、艺术与异性缘；落柱不同，对应的人生阶段与关系场域不同。",
+    caution: "不宜一见桃花就断「出轨」；是否成好事要看格局、用神与宫位。",
+  },
+  孤辰: {
+    kind: "凶煞",
+    what: "传统上属孤煞类，象征独立、独处或与亲缘保持距离的倾向，也常表现为自我边界感强、能独自做事。",
+    caution: "不宜据此断「六亲无缘」；应与全局和宫位合看。",
+  },
+  寡宿: {
+    kind: "凶煞",
+    what: "传统上属孤煞类，象征内向、独立或情感表达较含蓄，倾向自己消化情绪；常与孤辰合看。",
+    caution: "不单独断孤独或婚姻不顺。",
+  },
+  "空亡/旬空": {
+    kind: "中性",
+    what: "传统上以日柱所在旬的空亡地支为「空」，象征所落之柱的人事容易打折、落空或需待时而成，也可理解为不执着、有弹性。",
+    caution: "落空不等于凶，要看你所空的是什么十神、喜忌与刑冲合会。",
+  },
+  元辰: {
+    kind: "凶煞",
+    what: "传统上又名「大耗」，属凶煞类，象征情绪起伏、耗神或关系中的摩擦，提醒留意冲动与无谓消耗；取法按年支阴阳与男女顺逆而不同。",
+    caution: "仅作提醒，不据此断灾祸。",
+  },
+  血刃: {
+    kind: "凶煞",
+    what: "传统取「血」之象，常作为外伤、手术或见血之事的旁证，现代更适合当作活动、出行中的安全提醒。",
+    caution: "不宜据此断「血光之灾」；注意安全即可，不必恐慌。",
+  },
+};
+
+const SHENSHA_ALIASES = {
+  天乙: "天乙贵人",
+  天德贵人: "天德",
+  月德贵人: "月德",
+  桃花: "桃花/咸池",
+  咸池: "桃花/咸池",
+  空亡: "空亡/旬空",
+  旬空: "空亡/旬空",
+};
+
+const SHENSHA_DISCLAIMER = "神煞只作旁证，不单独断吉凶；吉凶须服从格局与用神（技能口径 references/bazi.md §8）。";
+
+const SHENSHA_POS = {
+  年干: { key: "year", part: "gan" },
+  月干: { key: "month", part: "gan" },
+  日干: { key: "day", part: "gan" },
+  时干: { key: "hour", part: "gan" },
+  年支: { key: "year", part: "zhi" },
+  月支: { key: "month", part: "zhi" },
+  日支: { key: "day", part: "zhi" },
+  时支: { key: "hour", part: "zhi" },
+};
+
+const PILLAR_LABEL = Object.fromEntries(PILLAR_DEFS);
+const PILLAR_ROLES = {
+  year: "少年 · 祖上/根基",
+  month: "青年 · 父母兄弟/事业环境",
+  day: "中年 · 自身/配偶",
+  hour: "晚年 · 子女/归宿",
+};
+
+function shenshaInfoOf(name) {
+  if (SHENSHA_INFO[name]) return SHENSHA_INFO[name];
+  const alias = SHENSHA_ALIASES[name];
+  return alias ? SHENSHA_INFO[alias] || null : null;
+}
+
+function parseShenshaWhere(where) {
+  return String(where || "")
+    .replace(/^见于/, "")
+    .split(/[、,，\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function resolveShenshaHits(entry, bazi) {
+  const pillars = (bazi && bazi.pillars) || {};
+  const hidden = ((bazi && bazi.wuxing && bazi.wuxing.hidden_stems) || []);
+  const hits = [];
+  const unknown = [];
+  parseShenshaWhere(entry.where).forEach((label) => {
+    const pos = SHENSHA_POS[label];
+    if (!pos) {
+      unknown.push(label);
+      return;
+    }
+    const p = pillars[pos.key] || {};
+    const ch = pos.part === "gan" ? p.gan : p.zhi;
+    hits.push({
+      key: pos.key,
+      part: pos.part,
+      label,
+      pillarLabel: PILLAR_LABEL[pos.key] || pos.key,
+      char: ch || "",
+      element: (pos.part === "gan" ? GAN_ELEMENT[ch] : ZHI_ELEMENT[ch]) || "",
+      shishen: pos.part === "gan" ? (p.shishen || "") : "",
+      canggan: hidden
+        .filter((h) => h.position === label)
+        .map((h) => `${h.stem}${h.element}（${h.role}）`),
+      role: PILLAR_ROLES[pos.key] || "",
+    });
+  });
+  return { hits, unknown };
+}
+
+function shenshaMapLabel(hits, pillars) {
+  const ptext = PILLAR_DEFS.map(([key, text]) => {
+    const p = pillars[key] || {};
+    return `${text}${p.gan || "—"}${p.zhi || "—"}`;
+  }).join("，");
+  const hitText = hits.length
+    ? hits.map((h) => `${h.pillarLabel}·${h.label}${h.char}`).join("、")
+    : "无";
+  return `四柱全图：${ptext}。此神煞落在：${hitText}。`;
+}
+
+function renderShenshaMap(hits, pillars) {
+  const hitSet = new Set(hits.map((h) => `${h.key}-${h.part}`));
+  const cell = (key, part) => {
+    const p = pillars[key] || {};
+    const ch = part === "gan" ? p.gan : p.zhi;
+    const hit = hitSet.has(`${key}-${part}`);
+    const cls = elClassOf(ch);
+    return `<div class="ss-cell${hit ? " is-hit" : ""}">
+      <b class="ss-char${cls ? " el-" + cls : ""}">${esc(ch || "—")}</b>
+      ${hit ? '<span class="ss-hitmark">神煞</span>' : ""}
+    </div>`;
+  };
+  const label = (text) => `<div class="ss-mlabel">${esc(text)}</div>`;
+  const head = `<div class="ss-mlabel"></div>${PILLAR_DEFS.map(([key, text]) => `<div class="ss-mhead">${esc(text)}</div>`).join("")}`;
+  const ganRow = `${label("天干")}${PILLAR_DEFS.map(([key]) => cell(key, "gan")).join("")}`;
+  const ssRow = `${label("十神")}${PILLAR_DEFS.map(([key]) => `<div class="ss-mtext">${esc((pillars[key] || {}).shishen || "—")}</div>`).join("")}`;
+  const zhiRow = `${label("地支")}${PILLAR_DEFS.map(([key]) => cell(key, "zhi")).join("")}`;
+  const cgRow = `${label("藏干")}${PILLAR_DEFS.map(([key]) => {
+    const cg = String((pillars[key] || {}).canggan || "").replace(/[、,，]/g, " ").trim();
+    return `<div class="ss-mtext ss-mtext-sub">${esc(cg || "—")}</div>`;
+  }).join("")}`;
+  return `<div class="ss-map" role="img" aria-label="${esc(shenshaMapLabel(hits, pillars))}">${head}${ganRow}${ssRow}${zhiRow}${cgRow}</div>`;
+}
+
+function shenshaHitContext(h) {
+  if (h.part === "gan") {
+    return h.shishen === "日主" ? "日主本身（日干）" : `十神：${h.shishen || "—"}`;
+  }
+  return h.canggan.length ? `藏干：${h.canggan.join("、")}` : "藏干：—";
+}
+
+function openShenshaModal(entry) {
+  const bazi = (state.data && state.data.bazi) || {};
+  const pillars = bazi.pillars || {};
+  const info = shenshaInfoOf(entry.name);
+  const { hits, unknown } = resolveShenshaHits(entry, bazi);
+  const kind = info ? info.kind : "未分类";
+  const what = info
+    ? info.what
+    : `本页暂未收录「${entry.name}」的通行释义；可先参考脚本给出的查法，并结合四柱全局参看。`;
+  const caution = info && info.caution ? info.caution : "";
+
+  const posSummary = hits.length
+    ? `四柱共 8 个字位（4 天干 + 4 地支）；本盘「${entry.name}」落在其中 ${hits.length} 处：${hits.map((h) => `${h.pillarLabel}·${h.label}（${h.char || "—"}）`).join("、")}。`
+    : "脚本标注的位置未能在四柱中定位。";
+  const unknownNote = unknown.length
+    ? `<p class="ss-fine">另有未能定位的位置标记：${esc(unknown.join("、"))}。</p>`
+    : "";
+
+  const hitHtml = (h) => `<div class="ss-hit">
+      <div class="ss-hit-head">
+        <span class="ss-hit-pos">${esc(h.pillarLabel)} · ${esc(h.label)}</span>
+        <b class="ss-hit-char${elClassOf(h.char) ? " el-" + elClassOf(h.char) : ""}">${esc(h.char || "—")}</b>
+        ${h.element ? `<span class="tag tag-soft">${esc(h.element)}</span>` : ""}
+      </div>
+      <div class="ss-hit-meta">
+        ${h.role ? `<span>宫位（通行）：${esc(h.role)}</span>` : ""}
+        <span>${esc(shenshaHitContext(h))}</span>
+      </div>
+    </div>`;
+  const hitsHtml = hits.length ? `<div class="ss-hit-list">${hits.map(hitHtml).join("")}</div>` : "";
+  const mapHtml = hits.length ? renderShenshaMap(hits, pillars) : "";
+  const whereLine = entry.where ? `本盘${esc(entry.where)}` : "";
+
+  const html = `<div class="ss-detail">
+    <div class="ss-top">
+      <span class="tag tag-soft">传统归类（通行）：${esc(kind)}</span>
+      <span class="tag tag-soft">只作旁证 · 不单独断吉凶</span>
+      <span class="tag tag-soft">本盘 ${hits.length} 处</span>
+    </div>
+
+    <section class="ss-sec">
+      <div class="ss-sec-title">作用 <small>通行释义 · 非古籍原文</small></div>
+      <p class="ss-text">${esc(what)}</p>
+      ${caution ? `<p class="ss-caution"><b>别过度延伸</b>${esc(caution)}</p>` : ""}
+      <p class="ss-fine">本包（assets/classics）未检得神煞专条原文；以上为现代通行释义整理，仅供理解术语，不是古籍原文。</p>
+    </section>
+
+    <section class="ss-sec">
+      <div class="ss-sec-title">在全局的位置 <small>四柱八字 · 本盘</small></div>
+      <p class="ss-text">${esc(posSummary)}</p>
+      ${mapHtml}
+      ${hitsHtml}
+      ${unknownNote}
+      <p class="ss-fine">高亮格为脚本标注的神煞所落字位；宫位取通行说法，只帮助定位，不作断语。</p>
+    </section>
+
+    <section class="ss-sec">
+      <div class="ss-sec-title">查法 <small>脚本口径</small></div>
+      <p class="ss-text"><b>${esc(entry.how || "—")}</b>${whereLine ? `；${whereLine}` : ""}</p>
+      <p class="ss-fine">查法原样取自脚本 shensha 输出，说明这一神煞按什么规则取用。</p>
+    </section>
+
+    <section class="ss-sec ss-note">
+      <div class="ss-sec-title">读法提示</div>
+      <p class="ss-text">${esc(SHENSHA_DISCLAIMER)}</p>
+      <p class="ss-fine">同一神煞落在不同柱位，要结合该柱的十神、宫位与全局格局一起看；本页不据此给出吉凶结论。</p>
+    </section>
+  </div>`;
+
+  const copy = [
+    `神煞 · ${entry.name}`,
+    `传统归类（通行）：${kind}；只作旁证，不单独断吉凶。`,
+    "",
+    "【作用（通行释义，非古籍原文）】",
+    what,
+    ...(caution ? [`别过度延伸：${caution}`] : []),
+    "",
+    "【在全局的位置】",
+    posSummary,
+    ...hits.map((h) => `- ${h.pillarLabel} · ${h.label} ${h.char || "—"}${h.element ? `（${h.element}）` : ""}${h.role ? `；宫位（通行）：${h.role}` : ""}；${shenshaHitContext(h)}`),
+    "",
+    "【查法（脚本口径）】",
+    `${entry.how || "—"}${entry.where ? `；本盘${entry.where}` : ""}`,
+    "",
+    "【读法提示】",
+    SHENSHA_DISCLAIMER,
+  ].join("\n");
+
+  openModal({ title: `神煞 · ${entry.name}`, html, copy });
+}
+
+function renderBaziCard(data) {
+  const bz = data.bazi || {};
+  const pillars = bz.pillars || {};
+  const dm = bz.day_master || {};
+  const wx = bz.wuxing || {};
+  const rel = bz.relations || {};
+  const kw = bz.kongwang || {};
+  const dayun = bz.dayun || {};
+  const timeline = dayun.timeline || [];
+  const hidden = wx.hidden_stems || [];
+  const counts = wx.visible_counts || {};
+  const values = WX_ORDER.map((el) => Number(counts[el] || 0));
+  const maxCount = Math.max(1, ...values);
+
+  // 四柱
+  const pillarHtml = PILLAR_DEFS.map(([key, label]) => {
+    const p = pillars[key] || {};
+    const ganCls = elClassOf(p.gan);
+    const zhiCls = elClassOf(p.zhi);
+    const cg = String(p.canggan || "").split(/[、,，\s]+/).filter(Boolean);
+    return `<div class="pillar${key === "day" ? " is-day" : ""}">
+      <div class="pillar-label">${esc(label)}</div>
+      <div class="pillar-shishen">${esc(p.shishen || "—")}</div>
+      <div class="pillar-char"><span class="${ganCls ? "el-" + ganCls : ""}">${esc(p.gan || "—")}</span></div>
+      <div class="pillar-char"><span class="${zhiCls ? "el-" + zhiCls : ""}">${esc(p.zhi || "—")}</span></div>
+      <div class="pillar-canggan">${cg.map((t) => {
+        const c = elClassOf(t);
+        return `<span class="cg ${c ? "bg-" + c + " el-" + c : ""}">${esc(t)}</span>`;
+      }).join("")}</div>
+    </div>`;
+  }).join("");
+
+  // 日主摘要条
+  const dmItems = [];
+  if (dm.gan) {
+    dmItems.push(`<span class="dm-item"><span>日主</span><b>${esc(dm.gan)}${esc(dm.element || "")}</b><span>${esc(dm.yin_yang || "")}${esc(dm.element || "")}</span></span>`);
+  }
+  if (dm.month_command) {
+    dmItems.push(`<span class="dm-item"><span>月令</span><b>${esc(dm.month_command)}（${esc(dm.month_command_element || "")}）</b><span>日主${esc(dm.month_state_of_self || "")}</span></span>`);
+  }
+  if (dm.month_state && Object.keys(dm.month_state).length) {
+    const ms = WX_ORDER.map((el) => `${el}${dm.month_state[el] || "—"}`).join(" ");
+    dmItems.push(`<span class="dm-item"><span>五行旺衰</span><b>${esc(ms)}</b></span>`);
+  }
+  const roots = [];
+  if ((dm.roots_same_element || []).length) roots.push(`比劫根 ${dm.roots_same_element.join("、")}`);
+  if ((dm.roots_resource_element || []).length) roots.push(`印根 ${dm.roots_resource_element.join("、")}`);
+  if (dm.gan) dmItems.push(`<span class="dm-item"><span>通根</span><b>${esc(roots.join(" · ") || "无")}</b></span>`);
+  const stems = (dm.same_or_resource_other_stems || []).map((s) => `${s.position}${s.stem}（${s.element}）`).join("、");
+  if (dm.gan) dmItems.push(`<span class="dm-item"><span>比劫 / 印透干</span><b>${esc(stems || "无")}</b></span>`);
+
+  // 五行条形图（直接标数值 + 悬停提示 + 下方藏干明细表）
+  const barsHtml = WX_ORDER.map((el, i) => {
+    const n = values[i];
+    const pct = maxCount > 0 ? Math.round((n / maxCount) * 100) : 0;
+    const cls = EL_CLASS[el];
+    return `<div class="wx-row" data-tip="${esc(el)}：${n}（仅计天干 + 地支本气，未含藏干；详见下方藏干明细）">
+      <span class="wx-name el-${cls}">${el}</span>
+      <div class="wx-track"><div class="wx-fill fill-${cls}" style="width:${pct}%"></div></div>
+      <span class="wx-val">${n}</span>
+    </div>`;
+  }).join("");
+  const barsLabel = `五行计数（天干与地支本气）：${WX_ORDER.map((el, i) => `${el} ${values[i]}`).join("、")}`;
+
+  const hiddenRows = hidden.map((h) => {
+    const c = EL_CLASS[h.element] || "";
+    return `<tr><td>${esc(h.position)}</td><td class="${c ? "el-" + c : ""}">${esc(h.branch)}</td><td>${esc(h.stem)}</td><td class="${c ? "el-" + c : ""}">${esc(h.element)}</td><td>${esc(h.role)}</td></tr>`;
+  }).join("");
+
+  // 刑冲合会 / 空亡
+  const pairs = [...(rel.branch_pairs || []), ...(rel.stem_pairs || [])];
+  const pairChips = pairs.map((it) => {
+    const chars = (it.chars || []).join("");
+    const where = (it.pair || []).join(" ↔ ");
+    const tip = it.note ? ` data-tip="${esc(it.note)}"` : "";
+    return `<span class="chip chip-rel"${tip}><b>${esc(it.type || "关系")}</b>${esc(chars)}${where ? `<small>${esc(where)}</small>` : ""}</span>`;
+  }).join("");
+  const kwBranches = kw.branches || [];
+  const kwHits = kw.hits || [];
+
+  // 神煞
+  const shensha = (bz.shensha || []).map(parseShensha).filter((x) => x.name);
+
+  // 大运
+  const curApprox = dayun.current_approx || {};
+  const dayunSub = [
+    dayun.direction || "",
+    dayun.qiyun ? `${dayun.qiyun}起运` : "",
+    curApprox.ganzhi ? `当前 ${curApprox.ganzhi}（${curApprox.ages || ""}）` : "",
+  ].filter(Boolean).join(" · ");
+  const dayunHtml = timeline.length
+    ? `<div class="dayun-scroll" role="group" aria-label="大运列表">
+        ${timeline.map((t, i) => {
+          const selected = i === state.selectedDayun;
+          const tip = [
+            t.approx_range && t.approx_range !== "—" ? t.approx_range : "",
+            t.is_current ? "当前大运" : "",
+          ].filter(Boolean).join(" · ");
+          return `<button type="button" class="dayun-item${t.is_current ? " is-current" : ""}${selected ? " is-selected" : ""}" data-dayun-index="${i}"${tip ? ` data-tip="${esc(tip)}"` : ""} aria-pressed="${selected}">
+            <span class="dy-seq">${t.seq === "起运前" ? "起运前" : `第 ${esc(t.seq)} 步`}</span>
+            <span class="dy-gz">${esc(t.ganzhi || "")}</span>
+            <span class="dy-ages">${esc(t.ages || "")}</span>
+            <span class="dy-years">${esc(t.approx_years && t.approx_years !== "—" ? t.approx_years : "—")}</span>
+          </button>`;
+        }).join("")}
+      </div>
+      <div class="dayun-detail" id="dayunDetail"></div>`
+    : '<span class="empty-inline">脚本未给出大运时间线。</span>';
+
+  return `<section class="card">
+    <div class="sec-head">
+      <h3 class="sec-title">四柱八字</h3>
+      <span class="sec-sub">${esc(bz.system || "")}</span>
+    </div>
+    <div class="pillars">${pillarHtml}</div>
+    ${dmItems.length ? `<div class="dm-strip">${dmItems.join("")}</div>` : ""}
+    ${dm.note ? `<p class="note-line">${esc(dm.note)}</p>` : ""}
+
+    <div class="sub-grid">
+      <div class="panel">
+        <div class="panel-title">五行分布 <small>天干 + 地支本气计数</small></div>
+        <div class="wx-bars" role="img" aria-label="${esc(barsLabel)}">${barsHtml}</div>
+        <details class="fold" style="margin-top:10px;background:transparent">
+          <summary>藏干明细（${hidden.length} 项）</summary>
+          <table class="wx-table">
+            <thead><tr><th>位置</th><th>地支</th><th>藏干</th><th>五行</th><th>角色</th></tr></thead>
+            <tbody>${hiddenRows || '<tr><td colspan="5">—</td></tr>'}</tbody>
+          </table>
+        </details>
+      </div>
+      <div class="panel">
+        <div class="panel-title">刑冲合会 <small>原局干支</small></div>
+        <div class="chips">${pairChips || '<span class="empty-inline">未见刑冲合会</span>'}</div>
+        <div class="panel-title" style="margin-top:12px">空亡 <small>日柱旬空</small></div>
+        <div class="chips">
+          ${kwBranches.map((b) => `<span class="chip chip-rel"><b>旬空</b>${esc(b)}</span>`).join("") || '<span class="empty-inline">—</span>'}
+          ${kwHits.map((h) => `<span class="chip"><b>${esc(h)}</b>落空</span>`).join("")}
+        </div>
+        ${kwBranches.length && !kwHits.length ? '<p class="note-line">原局四柱地支未落旬空。</p>' : ""}
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:14px">
+      <div class="panel-title">神煞 <small>${shensha.length} 项${shensha.length ? " · 点击看作用与全局位置" : ""}</small></div>
+      ${shensha.length
+        ? `<div class="chips">${shensha.map((x, i) => `<button type="button" class="chip chip-rel chip-btn" data-shensha-idx="${i}"${x.how ? ` data-tip="${esc(x.how)}"` : ""} aria-haspopup="dialog" aria-label="查看${esc(x.name)}神煞的作用与在全局的位置${x.where ? `（${esc(x.where)}）` : ""}"><b>${esc(x.name)}</b>${x.where ? `<small>${esc(x.where)}</small>` : ""}<span class="chip-go" aria-hidden="true">›</span></button>`).join("")}</div>`
+        : '<span class="empty-inline">脚本未列出神煞</span>'}
+    </div>
+
+    <div class="panel" style="margin-top:14px">
+      <div class="panel-title">大运 <small>${esc(dayunSub)}</small></div>
+      ${dayunHtml}
+      ${dayun.note ? `<p class="note-line">${esc(dayun.note)}</p>` : ""}
+    </div>
+
+    ${renderLiunian(bz)}
+  </section>`;
+}
+
+function renderLiunian(bz) {
+  const ln = bz.liunian;
+  if (!ln) return "";
+  const years = ln.all_years_to_analysis || [];
+  const opts = [...years].reverse().map((y) => `<option value="${esc(y.year)}"${y.year === ln.analysis_year ? " selected" : ""}>${esc(y.year)} ${esc(y.ganzhi)}${y.year === ln.analysis_year ? "（分析年）" : ""}</option>`).join("");
+  const chips = (items, key) => (items && items.length)
+    ? items.map((r) => `<span class="chip chip-rel"><b>${esc(r.with || "")}</b>${esc(r[key] || "")}<small>${esc(r.relation || "")}</small></span>`).join("")
+    : '<span class="empty-inline">无</span>';
+  const dyRels = (ln.relations_with_current_dayun || []).length
+    ? ln.relations_with_current_dayun.map((s) => `<span class="chip">${esc(s)}</span>`).join("")
+    : '<span class="empty-inline">无</span>';
+
+  return `<div class="liunian-box">
+    <div class="ln-head">
+      <div class="ln-year">${esc(ln.analysis_year)}<span class="gz">${esc(ln.ganzhi || "")}</span><small>流年 · 当前分析年</small></div>
+      <label class="ln-picker">切换流年
+        <select class="input" id="liunianSelect" aria-label="选择流年">${opts}</select>
+      </label>
+    </div>
+    <div class="ln-rel">
+      <div class="kv"><span>年支与四柱</span><b class="chips" style="min-width:0">${chips(ln.branch_relations_with_natal, "branch")}</b></div>
+      <div class="kv"><span>年干与四柱</span><b class="chips" style="min-width:0">${chips(ln.stem_relations_with_natal, "stem")}</b></div>
+      <div class="kv"><span>与当前大运</span><b class="chips" style="min-width:0">${dyRels}</b></div>
+    </div>
+    <p class="note-line">切换流年将以其年 12 月 31 日为分析日期重新排盘；可选年份截至上方「分析日期（流年）」所在年（当前 ${esc(ln.analysis_year)} 年）。</p>
+  </div>`;
+}
+
+function updateDayunDetail() {
+  const el = $("#dayunDetail");
+  if (!el || !state.data) return;
+  const timeline = (state.data.bazi && state.data.bazi.dayun && state.data.bazi.dayun.timeline) || [];
+  const t = timeline[state.selectedDayun];
+  if (!t) {
+    el.innerHTML = "";
+    return;
+  }
+  const gz = String(t.ganzhi || "");
+  const gan = gz.slice(0, 1);
+  const zhi = gz.slice(1, 2);
+  const parts = [];
+  parts.push(`干支 <b>${esc(gz)}</b>`);
+  const ganEl = GAN_ELEMENT[gan] || "";
+  const zhiEl = ZHI_ELEMENT[zhi] || "";
+  if (ganEl || zhiEl) parts.push(`天干${esc(gan)}${esc(ganEl)} · 地支${esc(zhi)}${esc(zhiEl)}`);
+  if (t.ages) parts.push(esc(t.ages));
+  if (t.approx_years && t.approx_years !== "—") parts.push(`约 ${esc(t.approx_years)}`);
+  if (t.approx_range && t.approx_range !== "—") parts.push(esc(t.approx_range));
+  el.innerHTML = parts.join(" · ") + (t.is_current ? ' <span class="badge badge-ming">当前大运</span>' : "");
+}
+
+// ---------------------------------------------------------------------------
+// 渲染：紫微斗数
+// ---------------------------------------------------------------------------
+
+const pad2 = (n) => String(n).padStart(2, "0");
+
+function renderZiweiCard(data) {
+  const zw = data.ziwei || {};
+  const cur = zw.current || {};
+  const mg = zw.ming_gong || {};
+  const sg = zw.shen_gong || {};
+  const ju = zw.wuxing_ju || {};
+  const lunar = zw.lunar || {};
+  const yb = zw.year_boundary || {};
+  const layin = zw.laiyin_gong || {};
+  const fly = zw.flying_sihua || {};
+  const ruleLabel = yb.rule === "lunar" ? "正月初一分年" : "立春分年";
+  const variantLabel = zw.sihua_variant === "standard" ? "standard（中州通用四化表）" : (zw.sihua_variant || "—");
+  const kv = [
+    ["紫微星位", `${zw.ziwei_position ? `${zw.ziwei_position.branch}宫 · ${zw.ziwei_position.palace}` : "—"}`],
+    ["来因宫", layin.palace ? `${layin.palace}（${layin.ganzhi}）` : "—"],
+    ["大限方向", zw.daxian_direction || "—"],
+    ["分年", `${ruleLabel} · 年干支 ${yb.year_ganzhi || "—"}`],
+    ["农历", `${lunar.lunar_year || "—"} 年${lunar.is_leap ? "闰" : ""}${lunar.lunar_month || "?"} 月 ${lunar.lunar_day || "?"} 日${lunar.is_leap ? `（闰月安星按 ${lunar.month_for_an} 月）` : ""}`],
+    ["分析年虚岁", cur.nominal_age != null ? `${cur.nominal_age} 岁（分析年 ${cur.analysis_year || "—"}）` : "—"],
+    ["四化表", variantLabel],
+  ];
+
+  return `<section class="card">
+    <div class="sec-head">
+      <h3 class="sec-title">紫微斗数</h3>
+      <span class="sec-sub">${esc(zw.system || "")}</span>
+    </div>
+    <div class="zw-toolbar">
+      <div class="zw-toolbar-left">
+        <span class="label" style="margin:0">四化层</span>
+        <div class="seg" data-seg="zwLayer" role="group" aria-label="四化层">
+          <button type="button" class="seg-btn is-active" data-value="birth" aria-pressed="true">生年四化</button>
+          <button type="button" class="seg-btn" data-value="daxian" aria-pressed="false">大限四化</button>
+          <button type="button" class="seg-btn" data-value="liunian" aria-pressed="false">流年四化</button>
+        </div>
+        <label class="check" style="margin:0"><input type="checkbox" id="zwMinorToggle"${state.showMinor ? " checked" : ""}> 显示杂曜</label>
+      </div>
+    </div>
+    <div id="zwBody"></div>
+    <details class="fold">
+      <summary>紫微盘面口径</summary>
+      <div class="fold-body">
+        <div class="kv-grid">${kv.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>
+        ${zw.summary && zw.summary.note ? `<p class="note-line">${esc(zw.summary.note)}</p>` : ""}
+        ${fly.rule ? `<p class="note-line"><b>飞化规则：</b>${esc(fly.rule)}</p>` : ""}
+        ${fly.school_note ? `<p class="note-line">${esc(fly.school_note)}</p>` : ""}
+      </div>
+    </details>
+  </section>`;
+}
+
+function buildHuaByStar(zw, layer) {
+  const map = {};
+  if (layer === "birth") {
+    (zw.palaces || []).forEach((p) => (p.stars || []).forEach((s) => {
+      if (s.sihua) map[s.name] = s.sihua;
+    }));
+    return map;
+  }
+  const src = layer === "daxian"
+    ? (zw.current && zw.current.daxian_sihua)
+    : (zw.current && zw.current.liunian && zw.current.liunian.sihua);
+  SIHUA_ORDER.forEach((h) => {
+    if (src && src[h] && src[h].star) map[src[h].star] = h;
+  });
+  return map;
+}
+
+function renderLayerBar(zw, cur, layer) {
+  const palaces = zw.palaces || [];
+  const yb = zw.year_boundary || {};
+  const table = zw.sihua_table || {};
+  const titleMap = { birth: "生年四化", daxian: "大限四化", liunian: "流年四化" };
+  let meta = "";
+  const legend = [];
+
+  if (layer === "birth") {
+    meta = `生年干 ${(yb.year_ganzhi || "").slice(0, 1) || "—"} · 表：${SIHUA_ORDER.map((h) => `${h} ${table[h] || "—"}`).join(" / ")}`;
+    SIHUA_ORDER.forEach((h) => {
+      const star = table[h];
+      if (!star) return;
+      let target = "";
+      for (const p of palaces) {
+        if ((p.stars || []).some((s) => s.name === star)) {
+          target = `${p.name}（${p.branch}）`;
+          break;
+        }
+      }
+      legend.push(`<span class="lg-item"><span class="sihua sh-${h}">${h}</span>${esc(star)} → ${esc(target || "未在十二宫主星中定位")}</span>`);
+    });
+  } else if (layer === "daxian") {
+    const dx = cur.current_daxian || {};
+    const range = dx.range || [];
+    meta = `${dx.palace || "—"}（${dx.ganzhi || "—"}）· ${range.length ? `${range[0]}–${range[1]} 岁` : "—"} · 宫干四化`;
+    const src = cur.daxian_sihua || {};
+    SIHUA_ORDER.forEach((h) => {
+      const v = src[h];
+      if (!v) return;
+      legend.push(`<span class="lg-item"><span class="sihua sh-${h}">${h}</span>${esc(v.star)} → ${esc(v.palace || "")}（${esc(v.branch || "")}）</span>`);
+    });
+  } else {
+    const ln = cur.liunian || {};
+    meta = `${ln.year || "—"} ${ln.ganzhi || ""} 年 · 流年干支四化 · 流年命宫在${ln.minggong_branch || "—"}（${ln.minggong_palace || "—"}）`;
+    const src = ln.sihua || {};
+    SIHUA_ORDER.forEach((h) => {
+      const v = src[h];
+      if (!v) return;
+      legend.push(`<span class="lg-item"><span class="sihua sh-${h}">${h}</span>${esc(v.star)} → ${esc(v.palace || "")}（${esc(v.branch || "")}）</span>`);
+    });
+  }
+
+  return `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:2px 0 10px;font-size:12px;color:var(--ink-3)">
+    <strong style="color:var(--ink);font-family:var(--font-serif);font-size:14px">${titleMap[layer]}</strong>
+    <span>${esc(meta)}</span>
+    <span class="zw-legend" style="margin:0">${legend.join("")}</span>
+  </div>`;
+}
+
+function starHtml(s, hua) {
+  let cls = "star";
+  if (s.kind === "main") cls += " star-main";
+  else if (s.kind === "lucky") cls += " star-lucky";
+  else if (s.kind === "sha") cls += " star-sha";
+  const br = s.brightness ? `<span class="star-br">${esc(s.brightness)}</span>` : "";
+  const h = hua ? `<span class="sihua sh-${hua}">${hua}</span>` : "";
+  return `<span class="${cls}">${esc(s.name)}${br}${h}</span>`;
+}
+
+function renderPalaceCell(p, zw, layer, huaByStar) {
+  const stars = p.stars || [];
+  const main = stars.filter((s) => s.kind === "main");
+  const lucky = stars.filter((s) => s.kind === "lucky");
+  const sha = stars.filter((s) => s.kind === "sha");
+  const adj = stars.filter((s) => s.kind === "adjective");
+  const huaOf = (s) => (layer === "birth" ? (s.sihua || "") : (huaByStar[s.name] || ""));
+  const ln = (zw.current && zw.current.liunian) || {};
+  const isLnMing = layer === "liunian" && ln.minggong_pos === p.pos;
+  const pos = GRID_POS[p.pos] || [1, 1];
+  const cls = ["palace"];
+  if (p.is_ming) cls.push("is-ming");
+  if (p.is_current_daxian) cls.push("is-current-daxian");
+  if (isLnMing) cls.push("is-ln-ming");
+  if (state.zwSelectedPos === p.pos) cls.push("is-selected");
+
+  const mainHtml = main.length
+    ? main.map((s) => starHtml(s, huaOf(s))).join("")
+    : '<span class="star-empty">空宫</span>';
+  const subHtml = (lucky.length || sha.length)
+    ? `<div class="palace-sub">${lucky.map((s) => starHtml(s, huaOf(s))).join("")}${sha.map((s) => starHtml(s, huaOf(s))).join("")}</div>`
+    : "";
+  const minorHtml = adj.length
+    ? (state.showMinor
+      ? `<div class="palace-sub">${adj.map((s) => `<span class="star" style="font-size:10.5px;color:var(--ink-3)">${esc(s.name)}</span>`).join("")}</div>`
+      : `<div class="palace-adj">${esc(adj.map((s) => s.name).join(" · "))}</div>`)
+    : "";
+  const flags = `${p.is_ming ? '<span class="badge badge-ming">命</span>' : ""}${p.is_body ? '<span class="badge badge-body">身</span>' : ""}`;
+
+  return `<button type="button" class="${cls.join(" ")}" data-pos="${p.pos}" style="grid-row:${pos[0]};grid-column:${pos[1]}" aria-pressed="${state.zwSelectedPos === p.pos}" aria-label="${esc(p.name)} ${esc(p.ganzhi)}">
+    <span class="palace-top">
+      <span class="palace-name">${esc(p.name)}</span>
+      <span class="palace-flags">${flags}</span>
+    </span>
+    <span class="palace-ganzhi">${esc(p.ganzhi)} · ${esc(p.branch)} · 大限 ${(p.daxian || []).join("–")}</span>
+    <span class="palace-main">${mainHtml}</span>
+    ${subHtml}
+    ${minorHtml}
+  </button>`;
+}
+
+function renderZwCenter(zw, cur) {
+  const birth = zw.birth || {};
+  const lunar = zw.lunar || {};
+  const mg = zw.ming_gong || {};
+  const sg = zw.shen_gong || {};
+  const ju = zw.wuxing_ju || {};
+  const yb = zw.year_boundary || {};
+  const table = zw.sihua_table || {};
+  const dx = cur.current_daxian || {};
+  const ln = cur.liunian || {};
+  const dxSihua = cur.daxian_sihua || {};
+  const lnSihua = ln.sihua || {};
+  const genderText = birth.gender === "male" ? "男" : birth.gender === "female" ? "女" : (birth.gender || "—");
+  const hourText = birth.hour != null ? `${pad2(birth.hour)}:${pad2(birth.minute || 0)}` : "—";
+  const ruleText = yb.rule === "lunar" ? "正月初一分年" : "立春分年";
+
+  const kv1 = [
+    ["阳历", `${birth.normalized_solar_date || "—"} ${hourText}（${genderText}）`],
+    ["农历", `${lunar.lunar_year || "—"} 年${lunar.is_leap ? "闰" : ""}${lunar.lunar_month || "?"} 月 ${lunar.lunar_day || "?"} 日`],
+    ["年干支", `${yb.year_ganzhi || "—"}（${ruleText}）`],
+    ["命宫", `${mg.branch || "—"}宫 · ${mg.ganzhi || "—"}`],
+    ["身宫", `${sg.palace || "—"} · ${sg.ganzhi || "—"}`],
+    ["五行局", ju.name || "—"],
+    ["命主 / 身主", `${zw.ming_zhu || "—"} / ${zw.shen_zhu || "—"}`],
+  ];
+
+  const huaLine = (label, get) => `<div class="zw-sihua-line"><span class="sh-label">${label}</span>${SIHUA_ORDER.map((h) => `<span class="sihua sh-${h}">${h}</span> ${esc(get(h))}`).join(" · ")}</div>`;
+  const dxRange = dx.range || [];
+
+  return `<div class="zw-center">
+    <div class="zw-block">
+      <div class="zw-block-title">命盘要览</div>
+      ${kv1.map(([k, v]) => `<div class="zw-kv"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}
+      <div class="zw-legend">
+        <span class="lg-item"><span class="badge badge-ming">命</span>命宫</span>
+        <span class="lg-item"><span class="badge badge-body">身</span>身宫</span>
+        <span class="lg-item"><span aria-hidden="true" style="width:10px;height:10px;border-radius:50%;background:var(--gold);display:inline-block"></span>当前大限宫</span>
+        <span class="lg-item"><span aria-hidden="true" style="width:10px;height:10px;border-radius:50%;background:var(--blue);display:inline-block"></span>流年命宫</span>
+        ${SIHUA_ORDER.map((h) => `<span class="lg-item"><span class="lg-dot sh-${h}">${h}</span>化${h}</span>`).join("")}
+      </div>
+    </div>
+    <div class="zw-block">
+      <div class="zw-block-title">四化与行限</div>
+      ${huaLine("生年", (h) => `${table[h] || "—"}`)}
+      ${huaLine("大限", (h) => (dxSihua[h] ? `${dxSihua[h].star}（${dxSihua[h].palace}）` : "—"))}
+      ${huaLine("流年", (h) => (lnSihua[h] ? `${lnSihua[h].star}（${lnSihua[h].palace}）` : "—"))}
+      <div class="zw-kv" style="margin-top:4px"><span>大限</span><b>${esc(`${dx.palace || "—"}（${dx.ganzhi || "—"}）${dxRange.length ? ` ${dxRange[0]}–${dxRange[1]} 岁` : ""} · ${zw.daxian_direction || "—"}`)}</b></div>
+      <div class="zw-kv"><span>流年</span><b>${esc(`${ln.year || "—"} ${ln.ganzhi || ""} · 命宫在${ln.minggong_branch || "—"}（${ln.minggong_palace || "—"}）`)}</b></div>
+      <div class="zw-kv"><span>虚岁</span><b>${esc(cur.nominal_age != null ? `${cur.nominal_age} 岁（分析年 ${cur.analysis_year || "—"}）` : "—")}</b></div>
+      <p class="pd-small" style="margin-top:4px">点击任一宫位查看星曜、大限小限与宫干飞化；切换上方「四化层」可看大限、流年四化落宫。</p>
+    </div>
+  </div>`;
+}
+
+function updateZiweiBody() {
+  const host = $("#zwBody");
+  if (!host || !state.data) return;
+  const zw = state.data.ziwei;
+  if (!zw) {
+    host.innerHTML = "";
+    return;
+  }
+  const cur = zw.current || {};
+  const layer = ZW_LAYERS.includes(state.zwLayer) ? state.zwLayer : "birth";
+  const huaByStar = buildHuaByStar(zw, layer);
+  const cells = [...(zw.palaces || [])]
+    .sort((a, b) => a.pos - b.pos)
+    .map((p) => renderPalaceCell(p, zw, layer, huaByStar))
+    .join("");
+  const detail = state.zwSelectedPos !== null ? renderPalaceDetail(zw, state.zwSelectedPos, layer, huaByStar) : "";
+  host.innerHTML = renderLayerBar(zw, cur, layer)
+    + `<div class="zw-wrap"><div class="zw-grid">${cells}${renderZwCenter(zw, cur)}</div></div>`
+    + detail
+    + renderPatterns(zw);
+}
+
+function renderPalaceDetail(zw, pos, layer, huaByStar) {
+  const palaces = zw.palaces || [];
+  const p = palaces.find((x) => x.pos === pos);
+  if (!p) return "";
+  const ln = (zw.current && zw.current.liunian) || {};
+  const stars = p.stars || [];
+  const main = stars.filter((s) => s.kind === "main");
+  const lucky = stars.filter((s) => s.kind === "lucky");
+  const sha = stars.filter((s) => s.kind === "sha");
+  const adj = stars.filter((s) => s.kind === "adjective");
+  const huaOf = (s) => (layer === "birth" ? (s.sihua || "") : (huaByStar[s.name] || ""));
+  const starBadge = (s, mainStyle) => {
+    const hua = huaOf(s);
+    const cls = mainStyle ? "star-main" : (s.kind === "lucky" ? "star-lucky" : s.kind === "sha" ? "star-sha" : "");
+    return `<span class="pd-star"><span class="star ${cls}">${esc(s.name)}${s.brightness ? `<span class="star-br">${esc(s.brightness)}</span>` : ""}</span>${hua ? `<span class="sihua sh-${hua}">${hua}</span>` : ""}</span>`;
+  };
+  const group = (title, inner) => `<div class="pd-group"><h4>${esc(title)}</h4>${inner}</div>`;
+
+  const flags = [];
+  if (p.is_ming) flags.push('<span class="badge badge-ming">命宫</span>');
+  if (p.is_body) flags.push('<span class="badge badge-body">身宫</span>');
+  if (p.is_current_daxian) flags.push('<span class="badge badge-ming">当前大限</span>');
+  if (layer === "liunian" && ln.minggong_pos === p.pos) flags.push('<span class="badge badge-ln">流年命宫</span>');
+
+  const mainHtml = main.length
+    ? `<div class="pd-stars">${main.map((s) => starBadge(s, true)).join("")}</div>`
+    : '<span class="star-empty">空宫（借对宫主星参看）</span>';
+  const luckySha = [...lucky, ...sha];
+  const luckyShaHtml = luckySha.length
+    ? `<div class="pd-stars">${lucky.map((s) => starBadge(s, false)).join("")}${sha.map((s) => starBadge(s, false)).join("")}</div>`
+    : '<span class="pd-small">无</span>';
+  const adjHtml = adj.length
+    ? `<div class="pd-stars">${adj.map((s) => `<span class="pd-star" style="font-size:12px;color:var(--ink-2)">${esc(s.name)}</span>`).join("")}</div>`
+    : '<span class="pd-small">无</span>';
+
+  const order = [pos, (pos + 4) % 12, (pos + 8) % 12, (pos + 6) % 12];
+  const orderNames = ["本宫", "三合", "三合", "对宫"];
+  const sfChips = order.map((op, i) => {
+    const q = palaces.find((x) => x.pos === op);
+    if (!q) return "";
+    const qMain = (q.stars || []).filter((s) => s.kind === "main").map((s) => s.name).join("、") || "空宫";
+    return `<span class="chip chip-rel"><b>${esc(q.name)}</b>${esc(qMain)}<small>${esc(orderNames[i])} · ${esc(q.ganzhi)}</small></span>`;
+  }).join("");
+
+  const dx = p.daxian || [];
+  const params = [
+    ["大限", `${dx.join("–")} 岁${p.daxian_order != null ? `（第 ${p.daxian_order} 限）` : ""}`],
+    ["小限（虚岁）", (p.xiaoxian_ages || []).join("、") || "—"],
+    ["宫干", p.stem || "—"],
+    ["对宫", (() => { const q = palaces.find((x) => x.pos === (pos + 6) % 12); return q ? `${q.name}（${q.ganzhi}）` : "—"; })()],
+  ];
+
+  const fly = p.flying_sihua || {};
+  const flyHtml = SIHUA_ORDER.map((h) => {
+    const v = fly[h];
+    if (!v) return "";
+    return `<div class="pd-fly-item"><span class="sihua sh-${h}">${h}</span>${esc(v.star)}<span class="arrow">→</span>${esc(v.palace || "")}（${esc(v.branch || "")}）${v.is_self ? '<span class="mini-hint is-self">自化</span>' : ""}${v.in_ming_sanfang ? '<span class="mini-hint">入命三方</span>' : ""}</div>`;
+  }).join("");
+  const selfDetail = p.self_sihua_detail || [];
+  const selfHtml = selfDetail.length
+    ? selfDetail.map((d) => `<div class="pd-fly-item"><span class="sihua sh-${d.sihua}">${d.sihua}</span>${esc(d.star)}<span class="mini-hint is-self">自化 · ${esc(d.ganzhi || "")}干</span></div>`).join("")
+    : '<span class="pd-small">本宫无自化</span>';
+
+  return `<div class="palace-detail">
+    <div class="pd-head">
+      <div class="pd-title">${esc(p.name)}<span class="pd-gz">${esc(p.ganzhi)} · ${esc(p.branch)}宫</span>${flags.join("")}</div>
+      <button type="button" class="btn btn-sm btn-ghost" data-action="zw-close-detail">收起</button>
+    </div>
+    <div class="pd-body">
+      ${group("主星", mainHtml)}
+      ${group("吉辅 / 煞曜", luckyShaHtml)}
+      ${group(`杂曜（${adj.length}）`, adjHtml)}
+      ${group("宫位参数", `<div class="zw-kv" style="display:grid;gap:3px">${params.map(([k, v]) => `<div class="zw-kv"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div><h4 style="margin-top:8px">三方四正</h4><div class="chips">${sfChips}</div>`)}
+      ${group(`宫干飞化（${p.stem || "—"}干）`, `<div class="pd-fly">${flyHtml || '<span class="pd-small">无</span>'}</div>`)}
+      ${group("自化", `<div class="pd-fly">${selfHtml}</div>`)}
+    </div>
+  </div>`;
+}
+function renderPatterns(zw) {
+  const list = zw.patterns || [];
+  if (!list.length) return "";
+  return `<div class="pattern-grid">${list.map((pt) => `<div class="pattern">
+    <div class="pattern-head"><span class="pattern-name">${esc(pt.name || "")}</span><span class="pattern-status">${esc(pt.status || "结构事实")}</span></div>
+    ${(pt.evidence || []).length ? `<ul class="pattern-ev">${pt.evidence.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}
+    ${pt.note ? `<p class="pattern-note">${esc(pt.note)}</p>` : ""}
+  </div>`).join("")}</div>`;
+}
+
+// ---------------------------------------------------------------------------
+// 询问者对话模式：多步问答 + 纯文字摘要
+// ---------------------------------------------------------------------------
+
+function initQuerentPanel() {
+  const panel = $("#querentPanel");
+  if (!panel) return;
+
+  panel.addEventListener("click", (e) => {
+    const t = e.target instanceof Element ? e.target : null;
+    if (!t) return;
+    const cal = t.closest("[data-q-cal]");
+    if (cal) {
+      onQuerentChooseCal(cal.dataset.qCal);
+      return;
+    }
+    const tm = t.closest("[data-q-timemode]");
+    if (tm) {
+      onQuerentChooseTimeMode(tm.dataset.qTimemode);
+      return;
+    }
+    const sx = t.closest("[data-q-sex]");
+    if (sx) {
+      onQuerentChooseSex(sx.dataset.qSex);
+      return;
+    }
+    const act = t.closest("[data-q-act]");
+    if (act) onQuerentAction(act.dataset.qAct);
+  });
+
+  panel.addEventListener("input", (e) => {
+    const id = e.target && e.target.id;
+    if (id === "qQuestion" || id === "qDate" || id === "qPlace" || id === "qHour") readQuerentControls();
+  });
+  panel.addEventListener("change", (e) => {
+    const id = e.target && e.target.id;
+    if (id === "qLeap" || id === "qShichen") readQuerentControls();
+  });
+  panel.addEventListener("keydown", (e) => {
+    const t = e.target;
+    if (!(t instanceof HTMLElement) || e.key !== "Enter") return;
+    if (t.tagName === "TEXTAREA") {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        readQuerentControls();
+        onQuerentAnswerQuestion(false);
+      }
+      return;
+    }
+    if (t.tagName === "INPUT" || t.tagName === "SELECT") {
+      if (t.id === "qDate" || t.id === "qPlace" || t.id === "qHour") {
+        e.preventDefault();
+        readQuerentControls();
+        if (t.id === "qDate") onQuerentAnswerDate();
+        else if (t.id === "qPlace") onQuerentAnswerPlace(false);
+        else onQuerentAnswerTime();
+      }
+    }
+  });
+}
+
+function readQuerentControls() {
+  const q = state.querent;
+  if (!q || q.completed) return;
+  const a = q.answers;
+  const qt = $("#qQuestion");
+  if (qt) a.question = qt.value.slice(0, 500);
+  const dt = $("#qDate");
+  if (dt) a.date = dt.value.trim();
+  const lp = $("#qLeap");
+  if (lp) a.leap = !!lp.checked;
+  const hr = $("#qHour");
+  if (hr) a.hour = hr.value ? hr.value.slice(0, 5) : "";
+  const sc = $("#qShichen");
+  if (sc) a.shichen = sc.value || "午";
+  const pl = $("#qPlace");
+  if (pl) a.place = pl.value.trim().slice(0, 40);
+}
+
+function qQuestionText(step, a) {
+  switch (step) {
+    case 0: return "你想先聊点什么事？";
+    case 1: return "出生日期是按哪种历法记的？";
+    case 2: return a.calendar === "lunar" ? "你的出生日期是？（农历）" : "你的出生日期是？（阳历）";
+    case 3: return "你大概是什么时辰出生的？";
+    case 4: return "性别是？";
+    case 5: return "出生地在哪？";
+    default: return "";
+  }
+}
+
+function qCommit(step, answerText) {
+  const q = state.querent;
+  if (!q) return;
+  q.log = q.log.filter((x) => x.step !== step);
+  q.log.push({ step, q: qQuestionText(step, q.answers), a: answerText });
+  q.log.sort((x, y) => x.step - y.step);
+  q.step = Math.min(6, step + 1);
+  q.error = "";
+  q.completed = false;
+  renderQuerentPanel({ focus: true });
+}
+
+function qGoBack() {
+  const q = state.querent;
+  if (!q || q.step <= 0) return;
+  readQuerentControls();
+  q.step -= 1;
+  q.log = q.log.filter((x) => x.step < q.step);
+  q.error = "";
+  q.completed = false;
+  renderQuerentPanel({ focus: true });
+}
+
+function qStepHtml(step, a) {
+  if (step === 0) {
+    return `<div class="q-question">你想先聊点什么事？<span class="q-opt">选填</span></div>
+      <p class="q-help">可以写一件最近在意的事，比如工作、学业、关系或某个选择；不写也行。这段文字只在本页记录，不参与排盘，也不会被用来生成断语。</p>
+      <textarea class="input q-textarea" id="qQuestion" rows="3" maxlength="500" placeholder="比如：最近在考虑要不要换工作…">${esc(a.question || "")}</textarea>
+      <div class="q-actions">
+        <button type="button" class="btn btn-primary" data-q-act="answer-question">继续</button>
+        <button type="button" class="btn btn-ghost" data-q-act="skip-question">跳过</button>
+      </div>`;
+  }
+  if (step === 1) {
+    const opt = (val, label, desc) => `<button type="button" class="q-choice${a.calendar === val ? " is-active" : ""}" data-q-cal="${val}" aria-pressed="${a.calendar === val}"><b>${label}</b><span>${desc}</span></button>`;
+    return `<div class="q-question">出生日期是按哪种历法记的？</div>
+      <p class="q-help">很多人只记得农历生日（家里常说的「几月初几」）；不确定就选阳历，身份证上的日期通常是阳历。</p>
+      <div class="q-choices">
+        ${opt("solar", "阳历", "公历日期，如 1990-05-15")}
+        ${opt("lunar", "农历", "阴历日期，如 1990-04-21")}
+      </div>
+      <div class="q-actions">
+        <button type="button" class="btn btn-ghost" data-q-act="back">上一步</button>
+      </div>`;
+  }
+  if (step === 2) {
+    const isLunar = a.calendar === "lunar";
+    return `<div class="q-question">你的出生日期是？</div>
+      <p class="q-help">${isLunar ? "请填农历的年-月-日（如 1990-04-21 表示农历 1990 年四月廿一）。" : "请填公历的年-月-日（如 1990-05-15）。"}</p>
+      <input class="input" type="${isLunar ? "text" : "date"}" id="qDate" value="${esc(a.date || "")}"${isLunar ? ' placeholder="如 1990-04-21" inputmode="numeric" maxlength="10" autocomplete="off"' : ""}>
+      ${isLunar ? `<label class="check"><input type="checkbox" id="qLeap"${a.leap ? " checked" : ""}> 这个月是农历闰月</label>` : ""}
+      <div class="q-actions">
+        <button type="button" class="btn btn-ghost" data-q-act="back">上一步</button>
+        <button type="button" class="btn btn-primary" data-q-act="answer-date">继续</button>
+      </div>`;
+  }
+  if (step === 3) {
+    const mode = a.timeMode === "shichen" ? "shichen" : "hour";
+    const shiOpts = SHICHEN.map(([v, label]) => `<option value="${v}"${v === a.shichen ? " selected" : ""}>${esc(label)}</option>`).join("");
+    return `<div class="q-question">你大概是什么时辰出生的？</div>
+      <p class="q-help">如果只记得大概时段或不记得具体分钟，可以只选时辰；完全不知道也可以先选午时，之后再改。</p>
+      <div class="q-choices q-choices-inline">
+        <button type="button" class="q-choice${mode === "hour" ? " is-active" : ""}" data-q-timemode="hour" aria-pressed="${mode === "hour"}"><b>记得钟点</b><span>精确到分</span></button>
+        <button type="button" class="q-choice${mode === "shichen" ? " is-active" : ""}" data-q-timemode="shichen" aria-pressed="${mode === "shichen"}"><b>只知时辰</b><span>十二时辰选一个</span></button>
+      </div>
+      <div class="field"${mode === "hour" ? "" : " hidden"}>
+        <label class="label" for="qHour">大概几点</label>
+        <input class="input" type="time" id="qHour" value="${esc(a.hour || "12:00")}">
+      </div>
+      <div class="field"${mode === "shichen" ? "" : " hidden"}>
+        <label class="label" for="qShichen">或选一个时辰</label>
+        <select class="input" id="qShichen">${shiOpts}</select>
+      </div>
+      <div class="q-actions">
+        <button type="button" class="btn btn-ghost" data-q-act="back">上一步</button>
+        <button type="button" class="btn btn-primary" data-q-act="answer-time">继续</button>
+      </div>`;
+  }
+  if (step === 4) {
+    return `<div class="q-question">性别是？</div>
+      <p class="q-help">排盘计算大运顺逆与部分规则时需要用到。</p>
+      <div class="q-choices q-choices-inline">
+        <button type="button" class="q-choice${a.sex === "男" ? " is-active" : ""}" data-q-sex="男" aria-pressed="${a.sex === "男"}"><b>男</b></button>
+        <button type="button" class="q-choice${a.sex === "女" ? " is-active" : ""}" data-q-sex="女" aria-pressed="${a.sex === "女"}"><b>女</b></button>
+      </div>
+      <div class="q-actions">
+        <button type="button" class="btn btn-ghost" data-q-act="back">上一步</button>
+      </div>`;
+  }
+  if (step === 5) {
+    return `<div class="q-question">出生地在哪？<span class="q-opt">选填</span></div>
+      <p class="q-help">只用来提示时辰边界（比如接近时辰交界），可以只写城市；不填也没关系。</p>
+      <input class="input" type="text" id="qPlace" maxlength="40" value="${esc(a.place || "")}" placeholder="如：北京" autocomplete="off">
+      <div class="q-actions">
+        <button type="button" class="btn btn-ghost" data-q-act="back">上一步</button>
+        <button type="button" class="btn btn-ghost" data-q-act="skip-place">跳过</button>
+        <button type="button" class="btn btn-primary" data-q-act="answer-place">继续</button>
+      </div>`;
+  }
+  const rows = [
+    ["所问事项", a.question && a.question.trim() ? a.question.trim() : "（未填）"],
+    ["历法", a.calendar === "lunar" ? "农历" : "阳历"],
+    ["出生日期", `${a.calendar === "lunar" ? "农历" : "阳历"} ${a.date || "（未填）"}${a.calendar === "lunar" && a.leap ? "（闰月）" : ""}`],
+    ["出生时间", a.timeMode === "shichen" ? `${a.shichen}时（只知时辰）` : (a.hour || "（未填）")],
+    ["性别", a.sex || "（未填）"],
+    ["出生地", a.place || "（未填）"],
+    ["分析日期", todayStr()],
+  ];
+  return `<div class="q-question">确认一下这些信息</div>
+    <p class="q-help">确认无误后就调用本机脚本排盘。排盘结果只会展示为纯文字事实摘要，不会自动写断语；排完后仍可回来修改。</p>
+    <div class="q-summary">${rows.map(([k, v]) => `<div class="q-sum"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>
+    <div class="q-actions">
+      <button type="button" class="btn btn-ghost" data-q-act="back">上一步</button>
+      <button type="button" class="btn btn-primary" data-q-act="submit" id="querentSubmit">开始排盘</button>
+    </div>
+    <p class="hint">这里只显示纯文字摘要，不显示技术盘面。想进全局模式（完整盘面与工具）需点右上角切换并输入密码。</p>`;
+}
+
+function renderQuerentDone() {
+  const q = state.querent;
+  const a = q ? q.answers : {};
+  return `<div class="q-done">
+    <p class="q-done-title">已经按你的回答排好盘了</p>
+    <p class="q-help">右侧是这张盘的纯文字事实摘要和七个辅助信息格子。本页没有接入 AI，不会自动给出吉凶结论、用神喜忌或行动建议。</p>
+    <div class="q-actions">
+      <button type="button" class="btn btn-ghost" data-q-act="back-edit">修改信息</button>
+      <button type="button" class="btn btn-ghost" data-q-act="restart">重新开始</button>
+      <button type="button" class="btn" data-q-act="open-global">切换到全局模式（需密码）</button>
+    </div>
+    <p class="hint">切换模式只换展示方式，不会重新排盘或改写已排出的盘。当前：${esc(a.calendar === "lunar" ? "农历" : "阳历")} · ${esc(a.sex || "—")}。</p>
+  </div>`;
+}
+
+function renderQuerentPanel({ focus = false } = {}) {
+  const logEl = $("#qLog");
+  const stepEl = $("#qStep");
+  const errEl = $("#qErr");
+  const q = state.querent;
+  if (!logEl || !stepEl || !q) return;
+
+  logEl.innerHTML = q.log.map((m) => `<div class="q-msg is-bot"><span class="q-who">问</span><span class="q-msg-text">${esc(m.q)}</span></div>
+    <div class="q-msg is-user"><span class="q-who">你</span><span class="q-msg-text">${esc(m.a)}</span></div>`).join("");
+
+  if (q.completed) {
+    stepEl.innerHTML = renderQuerentDone();
+    if (errEl) hideError(errEl);
+  } else {
+    // 右侧这张盘来自全局模式表单时，明确告诉用户左侧是新一轮问答
+    const note = state.chartSource === "global" && state.data
+      ? `<p class="q-source-note">右侧当前展示的是全局模式表单排出的那张盘；左侧是新一轮询问者问答。答完并点「开始排盘」后会重新调用脚本排盘，替换右侧结果。</p>`
+      : "";
+    stepEl.innerHTML = note + qStepHtml(q.step, q.answers);
+    if (errEl) {
+      if (q.error) showError(errEl, q.error);
+      else hideError(errEl);
+    }
+  }
+  logEl.scrollTop = logEl.scrollHeight;
+
+  if (focus) {
+    const inp = stepEl.querySelector("textarea, input:not([type=hidden]), select");
+    const target = inp || stepEl.querySelector(".btn-primary") || stepEl.querySelector("button");
+    if (target && typeof target.focus === "function") {
+      try {
+        target.focus({ preventScroll: true });
+      } catch (_) {
+        target.focus();
+      }
+    }
+  }
+}
+
+function validateQuerentDate(a) {
+  const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  if (!DATE_RE.test(a.date)) {
+    return a.calendar === "lunar" ? "请按 年-月-日 填写农历日期，例如 1990-04-21" : "请选择或填写出生日期（年-月-日）";
+  }
+  const [y, m, d] = a.date.split("-").map(Number);
+  if (y < 1500 || y > 2500) return "出生年份需在 1500–2500 之间（技能查表范围）";
+  if (a.calendar === "solar") {
+    const dt = new Date(y, m - 1, d);
+    if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return "这不是一个有效的阳历日期，请检查年月日。";
+  } else if (m < 1 || m > 12 || d < 1 || d > 30) {
+    return "农历日期请按 年-月-日 填写，月 1–12、日 1–30。";
+  }
+  return "";
+}
+
+function onQuerentChooseCal(cal) {
+  if (cal !== "solar" && cal !== "lunar") return;
+  readQuerentControls();
+  const q = state.querent;
+  const a = q.answers;
+  if (a.calendar !== cal) {
+    a.calendar = cal;
+    a.date = "";
+    a.leap = false;
+  }
+  q.error = "";
+  qCommit(1, cal === "lunar" ? "农历" : "阳历");
+}
+
+function onQuerentChooseTimeMode(mode) {
+  if (mode !== "hour" && mode !== "shichen") return;
+  readQuerentControls();
+  const q = state.querent;
+  const a = q.answers;
+  if (mode === "hour" && !a.hour) a.hour = "12:00";
+  if (mode === "shichen" && !a.shichen) a.shichen = "午";
+  a.timeMode = mode;
+  q.error = "";
+  renderQuerentPanel({ focus: true });
+}
+
+function onQuerentChooseSex(sex) {
+  if (sex !== "男" && sex !== "女") return;
+  readQuerentControls();
+  state.querent.answers.sex = sex;
+  qCommit(4, sex);
+}
+
+function onQuerentAnswerQuestion(skip) {
+  readQuerentControls();
+  const q = state.querent;
+  const a = q.answers;
+  if (skip) a.question = "";
+  const text = (a.question || "").trim();
+  qCommit(0, text ? text : "未填写");
+}
+
+function onQuerentAnswerDate() {
+  readQuerentControls();
+  const q = state.querent;
+  const a = q.answers;
+  const msg = validateQuerentDate(a);
+  if (msg) {
+    q.error = msg;
+    renderQuerentPanel();
+    return;
+  }
+  q.error = "";
+  qCommit(2, a.calendar === "lunar" ? `农历 ${a.date}${a.leap ? "（闰月）" : ""}` : `阳历 ${a.date}`);
+}
+
+function onQuerentAnswerTime() {
+  readQuerentControls();
+  const q = state.querent;
+  const a = q.answers;
+  if (a.timeMode === "shichen") {
+    if (!a.shichen) {
+      q.error = "请选择一个时辰。";
+      renderQuerentPanel();
+      return;
+    }
+    q.error = "";
+    qCommit(3, `只知时辰 · ${a.shichen}时`);
+    return;
+  }
+  if (!/^\d{2}:\d{2}$/.test(a.hour || "")) {
+    q.error = "请填写出生钟点，或改为「只知时辰」。";
+    renderQuerentPanel();
+    return;
+  }
+  q.error = "";
+  qCommit(3, a.hour);
+}
+
+function onQuerentAnswerPlace(skip) {
+  readQuerentControls();
+  const a = state.querent.answers;
+  if (skip) a.place = "";
+  qCommit(5, a.place || "未填写");
+}
+
+function qEdit() {
+  const q = state.querent;
+  if (!q) return;
+  q.completed = false;
+  q.step = 6;
+  q.error = "";
+  renderQuerentPanel({ focus: true });
+}
+
+function qRestart() {
+  state.querent = makeQuerentState();
+  state.data = null;
+  state.payload = null;
+  state.chartSource = null;
+  renderChart();
+  renderQuerentPanel({ focus: true });
+}
+
+function buildQuerentPayload(a) {
+  return {
+    calendar: a.calendar === "lunar" ? "lunar" : "solar",
+    date: a.date,
+    leap: a.calendar === "lunar" ? !!a.leap : false,
+    timeMode: a.timeMode === "shichen" ? "shichen" : "hour",
+    hour: a.timeMode === "shichen" ? "" : (a.hour || ""),
+    shichen: a.shichen || "午",
+    sex: a.sex,
+    now: todayStr(),
+    place: a.place || "",
+    trueSolar: false,
+    longitude: "",
+    dstPolicy: "auto",
+    ziweiYear: "lunar",
+    leapRule: "fix",
+    sihuaVariant: "standard",
+    deceasedYear: "",
+  };
+}
+
+async function submitQuerentChart() {
+  const q = state.querent;
+  if (!q || state.busy) return;
+  const a = q.answers;
+  if (a.sex !== "男" && a.sex !== "女") {
+    q.step = 4;
+    q.error = "请先选择性别。";
+    renderQuerentPanel({ focus: true });
+    return;
+  }
+  const payload = buildQuerentPayload(a);
+  const msg = validateChartPayload(payload);
+  if (msg) {
+    q.error = msg;
+    renderQuerentPanel();
+    return;
+  }
+  q.error = "";
+  q.completed = false;
+  setChartBusy(true);
+  try {
+    const data = await postJSON("/api/chart", { ...payload, mode: "querent" });
+    state.payload = payload;
+    state.data = data;
+    state.chartSource = "querent";
+    state.zwLayer = "birth";
+    state.zwSelectedPos = null;
+    state.showMinor = false;
+    const timeline = (data && data.bazi && data.bazi.dayun && data.bazi.dayun.timeline) || [];
+    const idx = timeline.findIndex((t) => t.is_current);
+    state.selectedDayun = idx >= 0 ? idx : 0;
+    q.completed = true;
+    q.step = 6;
+    renderChart();
+    renderQuerentPanel();
+    const res = $("#chartResult");
+    if (res && window.matchMedia && window.matchMedia("(max-width: 1080px)").matches) {
+      res.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  } catch (err) {
+    const text = (err && err.message) || "排盘失败";
+    q.error = text;
+    toast(text, { error: true });
+    renderQuerentPanel();
+  } finally {
+    setChartBusy(false);
+  }
+}
+
+async function onQuerentAction(act) {
+  const q = state.querent;
+  if (!q) return;
+  if (act === "back") qGoBack();
+  else if (act === "answer-question") onQuerentAnswerQuestion(false);
+  else if (act === "skip-question") onQuerentAnswerQuestion(true);
+  else if (act === "answer-date") onQuerentAnswerDate();
+  else if (act === "answer-time") onQuerentAnswerTime();
+  else if (act === "answer-place") onQuerentAnswerPlace(false);
+  else if (act === "skip-place") onQuerentAnswerPlace(true);
+  else if (act === "submit") await submitQuerentChart();
+  else if (act === "back-edit") qEdit();
+  else if (act === "restart") qRestart();
+  else if (act === "open-global") openModeGate({ closable: true });
+}
+
+// 纯文字摘要：严格零 Markdown，只转写脚本事实，不写断语
+function buildQuerentText(data, question) {
+  const meta = data.meta || {};
+  const bz = data.bazi || {};
+  const zw = data.ziwei || {};
+  const input = bz.input || {};
+  const pillars = bz.pillars || {};
+  const dm = bz.day_master || {};
+  const wx = (bz.wuxing && bz.wuxing.visible_counts) || {};
+  const dayun = bz.dayun || {};
+  const ln = bz.liunian || {};
+  const zwCur = zw.current || {};
+  const dx = zwCur.current_daxian || {};
+  const zwLn = zwCur.liunian || {};
+  const gzOf = (key) => {
+    const p = pillars[key] || {};
+    return `${p.gan || ""}${p.zhi || ""}` || "—";
+  };
+  const lines = [];
+  const add = (s) => lines.push(s);
+
+  add("排盘事实 · 纯文字摘要");
+  add("（由本机 sanming.py 的排盘结果转写；不是 AI 解读，也不含吉凶断语。本页未接入大模型。）");
+  add("");
+  add("【所问事项】");
+  const qText = String(question || "").trim();
+  add(qText || "（未填写；这一项只在本页记录，不参与脚本排盘。）");
+  add("");
+  add("【基本资料】");
+  add(`公历：${input.solar || "—"}`);
+  add(`农历：${input.lunar || "—"}`);
+  add(`时辰：${input.shichen || "—"}；性别：${input.sex || "—"}；出生地：${input.place || "未填"}`);
+  add(`分析日期：${meta.analysis_datetime || "—"}`);
+  add("");
+  add("【四柱与五行】");
+  add(`四柱：年柱 ${gzOf("year")}、月柱 ${gzOf("month")}、日柱 ${gzOf("day")}、时柱 ${gzOf("hour")}`);
+  add(`四柱十神：年柱 ${((pillars.year || {}).shishen) || "—"}；月柱 ${((pillars.month || {}).shishen) || "—"}；日柱 ${((pillars.day || {}).shishen) || "—"}；时柱 ${((pillars.hour || {}).shishen) || "—"}`);
+  if (dm.gan) {
+    add(`日主：${dm.gan}${dm.element || ""}（${dm.yin_yang || "—"}${dm.element || ""}），生于${dm.month_command || "—"}月；月令对日主的状态为「${dm.month_state_of_self || "—"}」（这是客观月令信号，不等于旺衰结论）。`);
+  }
+  add(`五行可见计数（天干与地支本气，未含藏干）：木 ${Number(wx["木"] || 0)}、火 ${Number(wx["火"] || 0)}、土 ${Number(wx["土"] || 0)}、金 ${Number(wx["金"] || 0)}、水 ${Number(wx["水"] || 0)}`);
+  add("");
+  add("【大运与流年】");
+  add(`起运：${dayun.qiyun || "—"}；大运：${dayun.direction || "—"}。`);
+  const timeline = dayun.timeline || [];
+  const curDn = timeline.find((t) => t.is_current) || dayun.current_approx || {};
+  if (curDn && (curDn.ganzhi || curDn.ages)) {
+    add(`当前大运（按分析日期）：${curDn.ganzhi || "—"}，${curDn.ages || ""}${curDn.approx_range ? `（约 ${curDn.approx_range}）` : ""}。`);
+  }
+  add(`分析流年：${ln.analysis_year || zwLn.year || "—"} ${ln.ganzhi || zwLn.ganzhi || ""}。`);
+  if (zwCur.nominal_age != null) {
+    const range = dx.range || [];
+    add(`分析年虚岁：${zwCur.nominal_age} 岁。`);
+    add(`紫微大限：${dx.palace || "—"}（${dx.ganzhi || "—"}）${range.length ? `，${range[0]}–${range[1]} 岁` : ""}；流年命宫：${zwLn.minggong_branch || "—"}（${zwLn.minggong_palace || "—"}）。`);
+  }
+  add("");
+  add("【紫微斗数结构】");
+  add(`五行局：${(zw.wuxing_ju && zw.wuxing_ju.name) || "—"}；命主：${zw.ming_zhu || "—"}；身主：${zw.shen_zhu || "—"}。`);
+  const mg = zw.ming_gong || {};
+  const sg = zw.shen_gong || {};
+  const shenLabel = sg.palace ? `${sg.palace}${sg.ganzhi ? `（${sg.ganzhi}）` : ""}` : (sg.ganzhi || sg.branch || "—");
+  add(`紫微命宫：${mg.ganzhi || "—"}（${mg.branch || "—"}宫）；紫微身宫：${shenLabel}。`);
+  add("注：这里的命宫、身宫属紫微斗数体系；下方辅助信息里的命宫、身宫按子平法补算，不是同一体系。");
+  const mingPalace = (zw.palaces || []).find((p) => p.is_ming);
+  if (mingPalace) {
+    const stars = mingPalace.stars || [];
+    const mains = stars.filter((s) => s.kind === "main").map((s) => s.name);
+    const lucky = stars.filter((s) => s.kind === "lucky").map((s) => s.name);
+    const sha = stars.filter((s) => s.kind === "sha").map((s) => s.name);
+    add(`紫微命宫主星：${mains.join("、") || "空宫"}${lucky.length ? `；吉辅：${lucky.join("、")}` : ""}${sha.length ? `；煞曜：${sha.join("、")}` : ""}。`);
+  }
+  const pats = (zw.patterns || []).map((p) => `${p.name || ""}${p.status ? `（${p.status}）` : ""}`).filter((s) => s.trim());
+  if (pats.length) add(`脚本列出的格局与结构：${pats.join("、")}（逐条依据见全局模式）。`);
+  add("");
+  add("【辅助信息（本页补算，脚本未输出）】");
+  const supp = data.supplement || {};
+  (supp.order || []).forEach((k) => {
+    const it = (supp.items || {})[k];
+    if (!it) return;
+    add(`${it.label || k}：${it.value || "—"}${it.sub ? `（${it.sub}）` : ""}`);
+  });
+  add("以上七项按通行口径补算，非古籍原文，仅作定位参考，不参与判断，也不作断语。");
+  add("");
+  const warns = uniqueStrings([...(meta.warnings || []), ...(bz.warnings || []), ...(zw.warnings || [])]);
+  if (warns.length) {
+    add("【脚本提示】");
+    warns.forEach((w, i) => add(`提示 ${i + 1}：${w}`));
+    add("");
+  }
+  add("【说明】");
+  add("以上为脚本事实的纯文字转写，没有吉凶结论、用神喜忌或行动建议。需要完整盘面、十二宫、格局说明与古籍引文时，可切换到全局模式查看（需密码）；切换模式不会重排或改写这张盘。");
+  add("术数属传统文化范畴，非科学预测，不构成医疗、法律、投资、婚恋等决策依据。");
+  return lines.join("\n");
+}
+
+function renderQuerentSummary(data) {
+  const question = (state.querent && state.querent.answers.question) || "";
+  const text = buildQuerentText(data, question);
+  return `<section class="card querent-summary">
+    <div class="sec-head">
+      <h3 class="sec-title">纯文字事实摘要</h3>
+      <div class="action-bar">
+        <span class="mini-hint">非断语 · 本页无 AI 解读</span>
+        <button type="button" class="btn btn-sm" data-action="querent-copy">复制纯文字</button>
+      </div>
+    </div>
+    <pre class="querent-text" id="querentText">${esc(text)}</pre>
+    <p class="hint">以上由脚本事实逐条转写；没有吉凶判断、用神喜忌或行动建议。需要完整盘面、十二宫、格局说明与古籍引文时，点右上角「询问者」切换到全局模式（需密码）；切换只换展示，不会重排或改写这张盘。</p>
+  </section>`;
+}
+
+// ---------------------------------------------------------------------------
+// 交互
+// ---------------------------------------------------------------------------
+
+function selectDayun(index) {
+  const timeline = (state.data && state.data.bazi && state.data.bazi.dayun && state.data.bazi.dayun.timeline) || [];
+  if (!Number.isInteger(index) || index < 0 || index >= timeline.length) return;
+  state.selectedDayun = index;
+  $$(".dayun-item[data-dayun-index]", $("#chartResult")).forEach((btn) => {
+    const on = Number(btn.dataset.dayunIndex) === index;
+    btn.classList.toggle("is-selected", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  updateDayunDetail();
+}
+
+function togglePalace(pos) {
+  if (!Number.isInteger(pos)) return;
+  state.zwSelectedPos = state.zwSelectedPos === pos ? null : pos;
+  updateZiweiBody();
+  if (state.zwSelectedPos !== null) {
+    const detail = $(".palace-detail", $("#chartResult"));
+    if (detail && typeof detail.scrollIntoView === "function") {
+      detail.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }
+}
+
+function setZwLayer(layer) {
+  if (!ZW_LAYERS.includes(layer) || state.zwLayer === layer) return;
+  state.zwLayer = layer;
+  $$(".zw-toolbar .seg[data-seg=\"zwLayer\"] .seg-btn", $("#chartResult")).forEach((btn) => {
+    const on = btn.dataset.value === layer;
+    btn.classList.toggle("is-active", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  updateZiweiBody();
+}
+
+function onSelectLiunian(year) {
+  if (!state.data || !state.data.bazi || !state.data.bazi.liunian) return;
+  if (year === state.data.bazi.liunian.analysis_year) return;
+  runChart({ now: `${year}-12-31` });
+}
+
+function onResultClick(e) {
+  const target = e.target instanceof Element ? e.target : null;
+  if (!target) return;
+
+  const exampleBtn = target.closest("[data-example]");
+  if (exampleBtn) {
+    applyExample(exampleBtn.dataset.example);
+    return;
+  }
+
+  const suppBtn = target.closest("[data-supp-key]");
+  if (suppBtn && state.data) {
+    openSupplementModal(suppBtn.dataset.suppKey);
+    return;
+  }
+
+  const shenshaBtn = target.closest("[data-shensha-idx]");
+  if (shenshaBtn && state.data) {
+    const list = ((state.data.bazi && state.data.bazi.shensha) || [])
+      .map(parseShensha)
+      .filter((x) => x.name);
+    const entry = list[Number(shenshaBtn.dataset.shenshaIdx)];
+    if (entry) openShenshaModal(entry);
+    return;
+  }
+
+  const segBtn = target.closest(".zw-toolbar .seg-btn[data-value]");
+  if (segBtn) {
+    setZwLayer(segBtn.dataset.value);
+    return;
+  }
+
+  const actionBtn = target.closest("[data-action]");
+  if (actionBtn) {
+    handleChartAction(actionBtn.dataset.action, actionBtn);
+    return;
+  }
+
+  const dayunBtn = target.closest(".dayun-item[data-dayun-index]");
+  if (dayunBtn) {
+    selectDayun(Number(dayunBtn.dataset.dayunIndex));
+    return;
+  }
+
+  const palaceBtn = target.closest(".palace[data-pos]");
+  if (palaceBtn) {
+    togglePalace(Number(palaceBtn.dataset.pos));
+  }
+}
+
+function onResultChange(e) {
+  const t = e.target;
+  if (!(t instanceof HTMLElement)) return;
+  if (t.id === "liunianSelect") {
+    onSelectLiunian(Number(t.value));
+    return;
+  }
+  if (t.id === "zwMinorToggle") {
+    state.showMinor = !!t.checked;
+    updateZiweiBody();
+  }
+}
+
+async function handleChartAction(action, btn) {
+  if (!action || !state.data) return;
+
+  if (action === "querent-copy") {
+    const question = (state.querent && state.querent.answers.question) || "";
+    try {
+      await copyText(buildQuerentText(state.data, question));
+      toast("已复制纯文字摘要");
+    } catch (err) {
+      toast(err.message || "复制失败", { error: true });
+    }
+    return;
+  }
+
+  if (action === "zw-close-detail") {
+    state.zwSelectedPos = null;
+    updateZiweiBody();
+    return;
+  }
+
+  // 以下完整盘面操作只在全局模式开放（按钮本身也只在全局模式渲染）
+  if (action === "chart-copy-json" || action === "chart-download-json" || action === "chart-factsheet") {
+    if (getMode() !== "global") {
+      toast("完整盘面与导出只在全局模式开放；请点右上角切换并输入密码", { error: true, ms: 3200 });
+      return;
+    }
+  }
+
+  if (action === "chart-copy-json") {
+    try {
+      await copyText(JSON.stringify(state.data, null, 2));
+      toast("已复制排盘 JSON");
+    } catch (err) {
+      toast(err.message || "复制失败", { error: true });
+    }
+    return;
+  }
+
+  if (action === "chart-download-json") {
+    const p = state.payload || {};
+    const safe = (s) => String(s || "").replace(/[^\w一-龥.-]+/g, "");
+    const filename = `sanming-chart-${safe(p.date) || "output"}-${safe(p.sex) || ""}.json`;
+    downloadText(filename, JSON.stringify(state.data, null, 2));
+    toast(`已开始下载 ${filename}`);
+    return;
+  }
+
+  if (action === "chart-factsheet") {
+    if (!state.payload) return;
+    const old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "生成中…";
+    try {
+      const res = await postJSON("/api/factsheet", { ...state.payload, mode: "developer" });
+      const md = res && res.markdown ? res.markdown : "";
+      if (!md) throw new Error("服务端未返回事实单内容");
+      openModal({ title: "排盘事实单（Markdown）", html: `<pre>${esc(md)}</pre>`, copy: md });
+    } catch (err) {
+      toast(err.message || "生成事实单失败", { error: true });
+    } finally {
+      btn.disabled = false;
+      btn.textContent = old;
+    }
+  }
+}
+

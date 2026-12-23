@@ -103,6 +103,21 @@ python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --now 20
 
 - `0` 成功；`2` 参数错误/缺必要信息（CLI 会在 stderr 说明原因）。不支持的农历年份会报错，不会静默改盘。
 
+### 本地网页版（`web/`）
+
+仓库内 `web/` 提供一个零构建的可交互本地网页（四柱八字 + 紫微斗数 + 梅花易数 + 六爻纳甲 + 古籍典藏）：
+
+```bash
+cd web
+python server.py --open     # 默认 http://127.0.0.1:8765
+```
+
+- 纯 Python 标准库 + 原生 ES Modules / CSS，无 npm、无 CDN、无外网请求；出生信息只在本机内存中交给 `scripts/sanming.py` 处理。
+- 载入后先选进入模式：**全局模式**（首次设置本机密码，之后凭密码进入；完整盘面与全部工具）或**询问者对话模式**（逐步问答 + 纯文字事实摘要，不需密码；页面不接入 AI，不生成断语）。
+- 七项辅助信息（星座、命卦、星宿、胎元、身宫、命宫、胎息）由 `web/supplement.py` 按通行口径补算，页面标注「本页补算 · 脚本未输出 · 非古籍原文 · 不作断语」，不写入事实单。
+- 密码只是本机界面锁（`localStorage` 中加盐 SHA-256 摘要），不加密数据、不替代系统账户，刷新后会重新询问模式。
+- 详见 [`web/README.md`](web/README.md)。
+
 ---
 
 ## 4. 目录结构
@@ -134,10 +149,16 @@ sanming-hecan/
 ├── tests/
 │   ├── test_sanming.py                   # 35 项回归与功能校验测试
 │   └── fixtures/ziwei_iztro_ref.json     # iztro 2.5.0 对照样例
-└── examples/
-    ├── sample_fact_sheet.md              # 示例事实单（由脚本生成）
-    ├── sample_interpretation.md          # 示例：开发者完整解读版（结构化 Markdown）
-    └── sample_interpretation_querent.txt # 示例：询问者纯文字版（同盘严格零 Markdown 白话）
+├── examples/
+│   ├── sample_fact_sheet.md              # 示例事实单（由脚本生成）
+│   ├── sample_interpretation.md          # 示例：开发者完整解读版（结构化 Markdown）
+│   └── sample_interpretation_querent.txt # 示例：询问者纯文字版（同盘严格零 Markdown 白话）
+└── web/                                  # 本地可交互网页（纯标准库服务 + 原生前端，详见 web/README.md）
+    ├── server.py                         # 本地 HTTP 服务与 JSON API
+    ├── supplement.py                     # 七项辅助信息补算（非脚本输出、不作断语）
+    ├── static/                           # 单页前端（index.html / css / js）
+    ├── tools/smoke_api.py                # API 冒烟测试
+    └── README.md
 ```
 
 ---

@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="三命合参 · 八字、紫微斗数、梅花易数、六爻纳甲的本地交互排盘台">
+  <title>三命合参 · 传统术数排盘台</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#" data-goto="chart" aria-label="三命合参">
+        <span class="seal" aria-hidden="true">命</span>
+        <span class="brand-text">
+          <strong>三命合参</strong>
+          <small>八字 · 紫微 · 梅花 · 六爻</small>
+        </span>
+      </a>
+      <nav class="tabs" id="mainTabs" aria-label="功能导航">
+        <button type="button" class="tab is-active" data-tab="chart" aria-current="page">命盘</button>
+        <button type="button" class="tab" data-tab="meihua">梅花易数</button>
+        <button type="button" class="tab" data-tab="liuyao">六爻纳甲</button>
+        <button type="button" class="tab" data-tab="classics">古籍典藏</button>
+      </nav>
+      <button type="button" class="mode-chip" id="modeBadge" data-mode="none" title="选择进入模式" aria-label="选择进入模式">
+        <span class="mode-chip-dot" aria-hidden="true"></span><span id="modeBadgeText">选模式</span>
+      </button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换明暗主题" title="切换明暗">☾</button>
+    </div>
+  </header>
+
+  <main class="page">
+
+    <!-- ============================== 命盘 ============================== -->
+    <section class="view is-active" id="view-chart" aria-label="命盘">
+      <div class="layout-2col">
+        <aside class="side">
+          <form class="card form-card" id="chartForm" novalidate hidden>
+            <div class="card-head">
+              <h2>出生信息</h2>
+              <p class="hint">只补缺失项；默认口径均为通行设置。</p>
+            </div>
+
+            <div class="field">
+              <span class="label">历法</span>
+              <div class="seg" data-seg="calendar" role="group" aria-label="历法">
+                <button type="button" class="seg-btn is-active" data-value="solar">阳历</button>
+                <button type="button" class="seg-btn" data-value="lunar">农历</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="label" for="chartDate">出生日期</label>
+              <input class="input" type="date" id="chartDate" value="1990-05-15" required>
+              <label class="check" id="leapWrap" hidden>
+                <input type="checkbox" id="chartLeap"> 该月为农历闰月
+              </label>
+            </div>
+
+            <div class="field">
+              <span class="label">出生时间</span>
+              <div class="seg" data-seg="timeMode" role="group" aria-label="出生时间输入方式">
+                <button type="button" class="seg-btn is-active" data-value="hour">钟点</button>
+                <button type="button" class="seg-btn" data-value="shichen">只知时辰</button>
+              </div>
+              <div id="hourWrap" class="sub-field">
+                <input class="input" type="time" id="chartHour" value="12:00" aria-label="出生钟点">
+                <p class="hint">默认北京时间；晚子时（23:00–24:00）由脚本按通行口径处理并提示。</p>
+              </div>
+              <div id="shichenWrap" class="sub-field" hidden>
+                <select class="input" id="chartShichen" aria-label="出生时辰">
+                  <option value="子">子时（23:00–01:00）</option>
+                  <option value="丑">丑时（01:00–03:00）</option>
+                  <option value="寅">寅时（03:00–05:00）</option>
+                  <option value="卯">卯时（05:00–07:00）</option>
+                  <option value="辰">辰时（07:00–09:00）</option>
+                  <option value="巳">巳时（09:00–11:00）</option>
+                  <option value="午" selected>午时（11:00–13:00）</option>
+                  <option value="未">未时（13:00–15:00）</option>
+                  <option value="申">申时（15:00–17:00）</option>
+                  <option value="酉">酉时（17:00–19:00）</option>
+                  <option value="戌">戌时（19:00–21:00）</option>
+                  <option value="亥">亥时（21:00–23:00）</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <span class="label">性别</span>
+                <div class="seg" data-seg="sex" role="group" aria-label="性别">
+                  <button type="button" class="seg-btn is-active" data-value="男">男</button>
+                  <button type="button" class="seg-btn" data-value="女">女</button>
+                </div>
+              </div>
+              <div class="field">
+                <label class="label" for="chartNow">分析日期（流年）</label>
+                <input class="input" type="date" id="chartNow">
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="label" for="chartPlace">出生地 <span class="opt">选填</span></label>
+              <input class="input" type="text" id="chartPlace" maxlength="40" placeholder="如：北京（用于时辰边界提示）">
+            </div>
+
+            <div class="field">
+              <label class="check">
+                <input type="checkbox" id="chartTrueSolar"> 使用真太阳时校正
+              </label>
+              <div id="lonWrap" class="sub-field" hidden>
+                <input class="input" type="number" id="chartLongitude" step="0.01" min="-180" max="180" placeholder="出生地经度（东经为正，如 116.4）">
+                <p class="hint">经度差 + 均时差校正；会提示校正后是否跨日、跨时辰。</p>
+              </div>
+            </div>
+
+            <details class="adv">
+              <summary>高级口径</summary>
+              <div class="field">
+                <label class="label" for="chartDst">夏令时口径</label>
+                <select class="input" id="chartDst">
+                  <option value="auto">auto · 钟表时间自动减 1 小时（1986–1991）</option>
+                  <option value="standard">standard · 已是标准时间，不减</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="chartZiweiYear">紫微分年</label>
+                <select class="input" id="chartZiweiYear">
+                  <option value="lunar">lunar · 农历正月初一（默认）</option>
+                  <option value="lichun">lichun · 立春分年</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="chartLeapRule">紫微闰月</label>
+                <select class="input" id="chartLeapRule">
+                  <option value="fix">fix · 前十五作本月、十六起作下月（默认）</option>
+                  <option value="same">same · 闰月通作本月</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="chartSihua">庚干四化表</label>
+                <select class="input" id="chartSihua">
+                  <option value="standard">standard · 通行表</option>
+                  <option value="geng-tong-ke">geng-tong-ke · 庚干异说</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="chartDeceased">已故年份 <span class="opt">选填</span></label>
+                <input class="input" type="number" id="chartDeceased" min="1500" max="2500" placeholder="流年只推到此年">
+              </div>
+            </details>
+
+            <button class="btn btn-primary btn-block" type="submit" id="chartSubmit">开始排盘</button>
+            <p class="form-err" id="chartErr" role="alert" hidden></p>
+            <p class="hint center">出生信息只在本机由 Python 脚本处理，不上传网络。</p>
+          </form>
+
+          <section class="card querent-panel" id="querentPanel" aria-label="询问者对话" hidden>
+            <div class="card-head">
+              <h2>询问者对话</h2>
+              <p class="hint">像聊天一样逐步回答，直接说日常用语即可。</p>
+            </div>
+            <div class="q-log" id="qLog" aria-live="polite"></div>
+            <div class="q-step" id="qStep"></div>
+            <p class="form-err" id="qErr" role="alert" hidden></p>
+            <p class="hint center">出生信息只在本机由 Python 脚本处理，不上传网络；本页未接入 AI，不生成吉凶断语。</p>
+          </section>
+        </aside>
+
+        <div class="main-col" id="chartResult">
+          <div class="card empty-state" id="chartEmpty">
+            <div class="empty-seal" aria-hidden="true">命</div>
+            <h2>排一张命盘，八字与紫微合看</h2>
+            <p>输入出生信息后，由本机 <code>sanming.py</code> 排出四柱八字与紫微斗数命盘：四柱、十神、藏干、大运、流年、十二宫星曜、生年／大限／流年四化与格局结构，全部以脚本输出为准。</p>
+            <div class="empty-actions">
+              <button type="button" class="example-btn" data-example="sample1">示例 · 1990-05-15 12:00 男（北京）</button>
+              <button type="button" class="example-btn" data-example="sample2">示例 · 1995-08-20 08:30 女</button>
+            </div>
+            <p class="hint">也可以直接使用左侧表单。</p>
+          </div>
+          <div class="card empty-state" id="querentEmpty" hidden>
+            <div class="empty-seal" aria-hidden="true">问</div>
+            <h2>先聊几句，再排一张命盘</h2>
+            <p>在左侧回答几个日常问题（所问事项、历法、出生日期、时间、性别、出生地），页面再把脚本返回的排盘事实整理成一份纯文字摘要，并附上七个辅助信息格子。</p>
+            <p class="hint">本页未接入 AI：不会自动写出断语、结论或建议，摘要只是脚本事实的转写。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== 梅花易数 ============================== -->
+    <section class="view" id="view-meihua" aria-label="梅花易数">
+      <div class="layout-2col">
+        <aside class="side">
+          <form class="card form-card" id="meihuaForm" novalidate>
+            <div class="card-head">
+              <h2>梅花易数 · 起卦</h2>
+              <p class="hint">成卦后先看卦爻辞，次看体用生克，又看互变旺衰。</p>
+            </div>
+
+            <div class="field">
+              <span class="label">起卦方式</span>
+              <div class="seg seg-wrap" data-seg="mhMethod" role="group" aria-label="起卦方式">
+                <button type="button" class="seg-btn is-active" data-value="time">时间起卦</button>
+                <button type="button" class="seg-btn" data-value="numbers">两数</button>
+                <button type="button" class="seg-btn" data-value="number">物数占</button>
+                <button type="button" class="seg-btn" data-value="trigram">指定卦象</button>
+                <button type="button" class="seg-btn" data-value="hexagram">卦名</button>
+              </div>
+            </div>
+
+            <div id="mhFields">
+              <div class="field" data-mh-field="time">
+                <label class="label" for="mhTime" id="mhTimeLabel">起卦时间</label>
+                <input class="input" type="datetime-local" id="mhTime">
+              </div>
+
+              <div class="field" data-mh-field="numbers" hidden>
+                <span class="label">两个整数</span>
+                <div class="field-row">
+                  <input class="input" type="number" id="mhNumA" min="1" max="999999" placeholder="第一数 A（上卦）" aria-label="第一数">
+                  <input class="input" type="number" id="mhNumB" min="1" max="999999" placeholder="第二数 B（下卦）" aria-label="第二数">
+                </div>
+                <p class="hint">第一数除八取上卦，第二数除八取下卦，两数之和除六取动爻。</p>
+              </div>
+
+              <div class="field" data-mh-field="number" hidden>
+                <label class="label" for="mhNumber">物数</label>
+                <input class="input" type="number" id="mhNumber" min="1" max="999999" placeholder="见物之数，如 38">
+                <p class="hint">物数为上卦，加起卦时辰数作下卦，合数除六取动爻。</p>
+              </div>
+
+              <div data-mh-field="trigram" hidden>
+                <div class="field-row">
+                  <div class="field">
+                    <label class="label" for="mhUpper">上卦</label>
+                    <select class="input" id="mhUpper"></select>
+                  </div>
+                  <div class="field">
+                    <label class="label" for="mhLower">下卦</label>
+                    <select class="input" id="mhLower"></select>
+                  </div>
+                </div>
+                <div class="field">
+                  <label class="label" for="mhMoving">动爻</label>
+                  <select class="input" id="mhMoving"></select>
+                </div>
+              </div>
+
+              <div data-mh-field="hexagram" hidden>
+                <div class="field-row">
+                  <div class="field">
+                    <label class="label" for="mhHex">本卦卦名</label>
+                    <select class="input" id="mhHex"></select>
+                  </div>
+                  <div class="field">
+                    <label class="label" for="mhMoving2">动爻</label>
+                    <select class="input" id="mhMoving2"></select>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="label" for="mhCategory">问事类别（十八类占）</label>
+              <select class="input" id="mhCategory">
+                <option value="天时">天时</option>
+                <option value="人事">人事</option>
+                <option value="家宅">家宅</option>
+                <option value="屋舍">屋舍</option>
+                <option value="婚姻">婚姻</option>
+                <option value="生产">生产</option>
+                <option value="饮食">饮食</option>
+                <option value="求谋" selected>求谋</option>
+                <option value="求名">求名</option>
+                <option value="求财">求财</option>
+                <option value="交易">交易</option>
+                <option value="出行">出行</option>
+                <option value="行人">行人</option>
+                <option value="谒见">谒见</option>
+                <option value="失物">失物</option>
+                <option value="疾病">疾病</option>
+                <option value="官讼">官讼</option>
+                <option value="坟墓">坟墓</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label class="label" for="mhQuestion">所问事项 <span class="opt">选填</span></label>
+              <input class="input" type="text" id="mhQuestion" maxlength="300" placeholder="如：这笔合作能否推进？">
+            </div>
+
+            <details class="adv">
+              <summary>外应与己身动静（供应期参考，选填）</summary>
+              <div class="field">
+                <label class="label" for="mhWaiying">外应</label>
+                <input class="input" type="text" id="mhWaiying" maxlength="200" placeholder="现场观察到的声音、物件、人事等">
+              </div>
+              <div class="field">
+                <label class="label" for="mhSelfState">己身动静</label>
+                <select class="input" id="mhSelfState">
+                  <option value="">未提供</option>
+                  <option value="坐">坐（事应迟）</option>
+                  <option value="行">行（事应速）</option>
+                  <option value="走">走（愈速）</option>
+                  <option value="卧">卧（愈迟）</option>
+                  <option value="立">立</option>
+                </select>
+              </div>
+            </details>
+
+            <button class="btn btn-primary btn-block" type="submit" id="mhSubmit">起卦</button>
+            <p class="form-err" id="mhErr" role="alert" hidden></p>
+            <p class="hint center">《周易·蒙》：初筮告，再三渎，渎则不告。同一问题请勿反复起卦。</p>
+          </form>
+        </aside>
+
+        <div class="main-col" id="mhResult">
+          <div class="card empty-state" id="mhEmpty">
+            <div class="empty-seal" aria-hidden="true">易</div>
+            <h2>以数起卦，观体用互变</h2>
+            <p>支持时间起卦、两数起卦、物数占、指定上下卦与动爻、指定卦名五种方式。结果给出本卦、互卦、变卦，体用生克、旺衰、应期候选，以及《梅花易数》对应类占原文。</p>
+            <p class="hint">起卦时间默认为当前时刻；外应须由求测者现场观察提供，本工具不自动生成。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== 六爻纳甲 ============================== -->
+    <section class="view" id="view-liuyao" aria-label="六爻纳甲">
+      <div class="layout-2col">
+        <aside class="side">
+          <form class="card form-card" id="liuyaoForm" novalidate>
+            <div class="card-head">
+              <h2>六爻纳甲 · 装卦</h2>
+              <p class="hint">自初爻至上爻，逐爻给定阴、阳与动静。</p>
+            </div>
+
+            <div class="ly-picker" id="lyInput" aria-label="六爻输入"></div>
+
+            <button type="button" class="btn btn-ghost btn-block" id="lyTossBtn">程序模拟掷币（仅供演示）</button>
+            <p class="hint" id="lyTossNote" hidden>已由程序模拟三枚硬币 × 6 次填好六爻（一背两字＝少阳 7，两背一字＝少阴 8，三背＝老阳 9，三字＝老阴 6）；传统以亲手掷币为准，可继续手动修改。</p>
+
+            <div class="field-row">
+              <div class="field">
+                <label class="label" for="lyTime">起卦时间</label>
+                <input class="input" type="datetime-local" id="lyTime">
+              </div>
+              <div class="field">
+                <label class="label" for="lyCategory">问事类别</label>
+                <select class="input" id="lyCategory">
+                  <option value="求财">求财</option>
+                  <option value="财运">财运</option>
+                  <option value="交易">交易</option>
+                  <option value="事业" selected>事业</option>
+                  <option value="工作">工作</option>
+                  <option value="功名">功名</option>
+                  <option value="考试">考试</option>
+                  <option value="婚姻男">婚姻男</option>
+                  <option value="婚姻女">婚姻女</option>
+                  <option value="感情男">感情男</option>
+                  <option value="感情女">感情女</option>
+                  <option value="婚姻">婚姻</option>
+                  <option value="感情">感情</option>
+                  <option value="疾病">疾病</option>
+                  <option value="出行">出行</option>
+                  <option value="行人">行人</option>
+                  <option value="失物">失物</option>
+                  <option value="官讼">官讼</option>
+                  <option value="家宅">家宅</option>
+                  <option value="子女">子女</option>
+                  <option value="宠物">宠物</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="label" for="lyQuestion">所问事项 <span class="opt">选填</span></label>
+              <input class="input" type="text" id="lyQuestion" maxlength="300" placeholder="如：今年能否升职？">
+            </div>
+
+            <div class="field">
+              <label class="label" for="lyGender">性别 <span class="opt">仅婚姻／感情类需要</span></label>
+              <select class="input" id="lyGender">
+                <option value="">未指定</option>
+                <option value="男">男</option>
+                <option value="女">女</option>
+              </select>
+            </div>
+
+            <button class="btn btn-primary btn-block" type="submit" id="lySubmit">排卦</button>
+            <p class="form-err" id="lyErr" role="alert" hidden></p>
+            <p class="hint center">一事一占；已有卦象不因校准对话而重新起卦。</p>
+          </form>
+        </aside>
+
+        <div class="main-col" id="lyResult">
+          <div class="card empty-state" id="lyEmpty">
+            <div class="empty-seal" aria-hidden="true">爻</div>
+            <h2>六爻纳甲 · 装卦断事</h2>
+            <p>给六爻的阴、阳与动静（6 老阴、7 少阳、8 少阴、9 老阳），脚本按京房八宫纳甲排出本卦、变卦、六亲、六神、世应、旬空月破，并列出用神、原神、忌神、三合候选与动爻爻辞。</p>
+            <p class="hint">优先使用你自己掷币的结果；「程序模拟掷币」仅在需要演示时使用并会注明。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== 古籍典藏 ============================== -->
+    <section class="view" id="view-classics" aria-label="古籍典藏">
+      <div class="card">
+        <div class="classics-head">
+          <div>
+            <h2>古籍典藏</h2>
+            <p class="hint">引文取自技能包 <code>assets/classics</code> 的可核验公有领域校本；查不到就写「本包未检得原文」，不编造。</p>
+          </div>
+          <div class="seg" data-seg="clsMode" role="group" aria-label="古籍视图">
+            <button type="button" class="seg-btn is-active" data-value="quotes">古籍引文</button>
+            <button type="button" class="seg-btn" data-value="zhouyi">周易六十四卦</button>
+          </div>
+        </div>
+
+        <div id="clsQuotesPane">
+          <div class="cls-toolbar">
+            <input class="input" type="search" id="clsSearch" placeholder="搜索书名、篇章、原文或用法…" aria-label="搜索古籍引文">
+            <div class="chips" id="clsFilters"></div>
+            <span class="hint" id="clsCount"></span>
+          </div>
+          <div id="clsQuotesList" class="quotes-list"></div>
+          <details class="fold" id="clsSourcesFold">
+            <summary>资料来源与说明</summary>
+            <div id="clsSources"></div>
+          </details>
+        </div>
+
+        <div id="clsZhouyiPane" hidden>
+          <div class="cls-toolbar">
+            <input class="input" type="search" id="zySearch" placeholder="搜索卦名，如：蛊、既济…" aria-label="搜索卦名">
+            <span class="hint" id="zyCount"></span>
+          </div>
+          <div id="zyGrid" class="hex-grid"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>术数属传统文化范畴，非科学预测；本工具输出仅供文化研究与自我反思，不构成医疗、法律、投资、婚恋等决策依据。</p>
+    <p class="muted">三命合参 · sanming-hecan <span id="verText"></span> · 本地运行，不上传出生信息</p>
+  </footer>
+
+  <div class="mode-gate" id="modeGate" role="dialog" aria-modal="true" aria-labelledby="modeGateTitle">
+    <div class="mode-card">
+      <div class="modal-head">
+        <h3 id="modeGateTitle">选择进入模式</h3>
+        <div class="modal-actions">
+          <button type="button" class="icon-btn" id="modeGateClose" aria-label="关闭" hidden>✕</button>
+        </div>
+      </div>
+      <div class="mode-body" id="modeGateBody">
+        <p class="mode-intro">正在载入模式选择…</p>
+        <noscript><p class="mode-note">需要启用 JavaScript 才能选择进入模式并排盘。</p></noscript>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <h3 id="modalTitle"></h3>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="modalCopy" hidden>复制</button>
+          <button type="button" class="icon-btn" id="modalClose" aria-label="关闭">✕</button>
+        </div>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="tooltip" id="tooltip" hidden></div>
+
+  <script type="module" src="/static/js/main.js"></script>
+</body>
+</html>
