@@ -32,8 +32,9 @@ import bazi_view as bv  # noqa: E402
 import ziwei_core as zw  # noqa: E402
 import meihua_core as mh  # noqa: E402
 import liuyao_core as ly  # noqa: E402
+import tree_text as tt  # noqa: E402
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 ZHI = "子丑寅卯辰巳午未申酉戌亥"
 SHICHEN_MID = {"子": 0, "丑": 2, "寅": 4, "卯": 6, "辰": 8, "巳": 10,
                "午": 12, "未": 14, "申": 16, "酉": 18, "戌": 20, "亥": 22}
@@ -647,6 +648,8 @@ def render_markdown(out):
 def emit(out, fmt, out_path=None):
     if fmt == "json":
         text = json.dumps(out, ensure_ascii=False, indent=2)
+    elif fmt == "text":
+        text = tt.format_tree_text(out)
     else:
         text = render_markdown(out)
     if out_path:
@@ -697,7 +700,8 @@ def build_parser():
             metavar="{auto,developer,querent}",
             help="解读输出模式标记：auto（默认自动路由）、developer（别名 dev/full，开发者完整解读）、querent（别名 plain/user，询问者纯文字输出）",
         )
-        p.add_argument("--format", choices=["markdown", "json"], default="markdown")
+        p.add_argument("--format", choices=["markdown", "json", "text"], default="markdown",
+                       help="markdown=事实单；json=结构化对象；text=文墨天机风格树状文本（融合 bazi-ziwei-skills dump-text）")
         p.add_argument("--out", help="写入文件路径")
 
     p = sub.add_parser("all", help="综合排盘：八字+紫微，可选同时起梅花卦/六爻卦")

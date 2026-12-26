@@ -741,5 +741,80 @@ class QuoteAndCliTests(unittest.TestCase):
         self.assertIn("逐步互动解读", readme)
 
 
+class EnrichAndTreeTests(unittest.TestCase):
+    """算法补层（enrichBazi 移植）与文墨天机风格树状文本（--format text）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cmd = [sys.executable, str(CLI), "all", "--solar", "1991-11-14", "--hour", "09:30",
+               "--sex", "男", "--place", "北京", "--now", "2026-12-26", "--format", "json"]
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", check=True)
+        cls.chart = json.loads(proc.stdout)
+        cls.en = cls.chart["bazi"]["enrich"]
+
+    def test_enrich_core_signals(self):
+        en = self.en
+        self.assertTrue(en["available"])
+        self.assertEqual(en["geju"]["primary"], "偏财格")
+        self.assertEqual(en["geju"]["confidence"], "中")
+        self.assertEqual(en["wangshuai"]["verdict"], "偏弱")
+        self.assertAlmostEqual(en["wangshuai"]["score"], -2.8, places=1)
+        self.assertEqual(en["tiaohou"], ["甲", "丙"])
+        self.assertEqual(en["wuxing_stats"]["surface"], {"木": 0, "火": 2, "土": 3, "金": 1, "水": 2})
+        self.assertEqual(en["wuxing_stats"]["missing"], ["木"])
+        self.assertEqual(en["wuxing_wangxiang"]["水"], "旺")
+        self.assertEqual(en["nayin"]["日"], "霹雳火")
+        self.assertEqual(en["xingyun"]["时"], "临官")
+        self.assertEqual(en["zizuo"]["时"], "帝旺")
+
+    def test_enrich_relations_and_pillar_verdicts(self):
+        en = self.en
+        gan = {(r["type"], tuple(r["gans"])) for r in en["gan_relations"]}
+        self.assertIn(("天干相克", ("辛", "丁")), gan)
+        zhi = {(r["type"], tuple(r["zhi"])) for r in en["zhi_relations"]}
+        self.assertIn(("六冲", ("亥", "巳")), zhi)
+        self.assertIn(("六害", ("未", "子")), zhi)
+        self.assertIn(("暗合", ("子", "巳")), zhi)
+        self.assertTrue(any(r["type"] in ("拱合", "拱会") for r in en["zhi_relations"]))
+        pv = {p["pillar"]: p["verdict"] for p in en["pillar_verdicts"]}
+        self.assertEqual(pv["月"], "盖头")
+        self.assertEqual(pv["时"], "天地同气")
+
+    def test_bazi_view_includes_enrich(self):
+        r = bc.compute(date(1991, 11, 14), hour=9, minute=30, sex="男",
+                       now=datetime(2026, 12, 26, tzinfo=bc.BJ))
+        v = bv.build_bazi_view(r, 2026, 12)
+        self.assertIn("enrich", v)
+        self.assertTrue(v["enrich"]["available"])
+        self.assertEqual(v["enrich"]["geju"]["primary"], "偏财格")
+        txt = bv.format_bazi_text(v)
+        self.assertIn("偏财格", txt)
+        self.assertIn("调候用神", txt)
+
+    def test_cli_format_text_tree(self):
+        cmd = [sys.executable, str(CLI), "all", "--solar", "1991-11-14", "--hour", "09:30",
+               "--sex", "男", "--place", "北京", "--now", "2026-12-26", "--format", "text"]
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", check=True)
+        t = proc.stdout
+        for kw in ("紫微斗数命盘", "├基本信息", "├生年四化", "├命盘十二宫", "├当前运限", "├结构提示",
+                   "八字命盘", "├四柱", "├大运", "├分析流年", "├算法补层",
+                   "格局 : 偏财格", "旺衰 : 偏弱", "调候用神 : 甲、丙", "enrichBazi 移植"):
+            self.assertIn(kw, t)
+        self.assertEqual(t.count("宫["), 12)
+        self.assertIn("★当前", t)
+        self.assertIn("命宫", t)
+
+    def test_cli_format_text_unknown_hour(self):
+        cmd = [sys.executable, str(CLI), "bazi", "--solar", "1990-05-15", "--sex", "男",
+               "--now", "2026-12-21", "--format", "text"]
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", check=True)
+        t = proc.stdout
+        self.assertIn("八字命盘", t)
+        self.assertNotIn("紫微斗数命盘", t)
+        self.assertIn("时柱 : 未知", t)
+        self.assertIn("时辰未知", t)
+        self.assertIn("├口径与警告", t)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

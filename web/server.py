@@ -36,6 +36,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 import ai as ai_mod
+import posters
 from supplement import compute_supplement
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -499,8 +500,20 @@ def _check_kind(value) -> str:
         return "global"
     s = str(value).strip()
     if s not in ai_mod.KINDS:
-        raise BadRequest("AI 解读类型只能取：global / character")
+        raise BadRequest("AI 解读类型只能取：" + " / ".join(ai_mod.KINDS))
     return s
+
+
+def _clean_reports(value) -> dict | None:
+    """独立解读报告（八字 / 紫微），用于综合印证与印证海报；只接受字符串并限长。"""
+    if not isinstance(value, dict):
+        return None
+    out: dict[str, str] = {}
+    for key in ("bazi", "ziwei"):
+        v = value.get(key)
+        if isinstance(v, str) and v.strip():
+            out[key] = v.strip()[:24000]
+    return out or None
 
 
 def _interpret_context(body: dict) -> dict:
@@ -519,8 +532,9 @@ def api_ai_status() -> dict:
 def api_ai_prompt(body: dict) -> dict:
     kind = _check_kind(body.get("kind"))
     ctx = _interpret_context(body)
-    groups = load_classics().get("quoteGroups", {}) if kind == "global" else None
-    bundle = ai_mod.build_prompt_bundle(kind, ctx["factsheet"], ctx["supplement"], groups)
+    groups = load_classics().get("quoteGroups", {}) if kind in ai_mod.QUOTE_KINDS else None
+    reports = _clean_reports(body.get("reports"))
+    bundle = ai_mod.build_prompt_bundle(kind, ctx["factsheet"], ctx["supplement"], groups, reports)
     bundle["factsheet"] = ctx["factsheet"]
     return bundle
 
@@ -529,10 +543,11 @@ def api_interpret(body: dict) -> dict:
     kind = _check_kind(body.get("kind"))
     cfg = ai_mod.normalize_ai_config(body.get("ai"))
     ctx = _interpret_context(body)
-    groups = load_classics().get("quoteGroups", {}) if kind == "global" else None
-    system, user = ai_mod.build_messages(kind, ctx["factsheet"], ctx["supplement"], groups)
+    groups = load_classics().get("quoteGroups", {}) if kind in ai_mod.QUOTE_KINDS else None
+    reports = _clean_reports(body.get("reports"))
+    system, user = ai_mod.build_messages(kind, ctx["factsheet"], ctx["supplement"], groups, reports)
     result = ai_mod.call_llm(system, user, cfg)
-    return {
+    payload = {
         "ok": True,
         "kind": kind,
         "title": ai_mod.KIND_TITLES[kind],
@@ -546,6 +561,35 @@ def api_interpret(body: dict) -> dict:
         "disclaimer": ai_mod.DISCLAIMERS[kind],
         "characterNote": ai_mod.daming1566.CHARACTER_NOTE if kind == "character" else "",
     }
+    if kind == "poster":
+        # 印证海报：解析模型返回的 JSON 并直接渲染单文件海报；解析失败时保留原文与错误说明
+        parsed, err = posters.parse_ai_json(result["text"])
+        poster = {"json": parsed, "html": None, "filename": "", "parseError": err}
+        if parsed is not None:
+            rendered = posters.render_poster(ctx["chart"], "zonghe", parsed)
+            poster["html"] = rendered["html"]
+            poster["filename"] = rendered["filename"]
+        payload["poster"] = poster
+    return payload
+
+
+def api_poster(body: dict) -> dict:
+    """本地海报：bazi（八字四柱盘）/ ziwei（紫微十二宫盘）/ zonghe（综合印证 · 本地事实版或传入 AI JSON）。"""
+    raw_type = body.get("type") if body.get("type") not in (None, "") else body.get("posterType")
+    ptype = _check_choice(raw_type, posters.POSTER_TYPES, "海报类型", "zonghe")
+    poster_json = body.get("poster")
+    if poster_json is not None and not isinstance(poster_json, dict):
+        raise BadRequest("poster 应为 JSON 对象（AI 输出的印证海报 JSON）")
+    ctx = _interpret_context(body)
+    return posters.render_poster(ctx["chart"], ptype, poster_json if ptype == "zonghe" else None)
+
+
+def api_tree(body: dict) -> dict:
+    """文墨天机风格树状文本（融合 bazi-ziwei-skills dump-text）。"""
+    ok, out, err = run_sanming(build_chart_args(body) + ["--format", "text"])
+    if not ok:
+        raise UpstreamError(_friendly_error(err, out))
+    return {"ok": True, "text": out}
 
 
 def api_ai_test(body: dict) -> dict:
@@ -715,6 +759,8 @@ class Handler(BaseHTTPRequestHandler):
             "/api/interpret": api_interpret,
             "/api/ai/prompt": api_ai_prompt,
             "/api/ai/test": api_ai_test,
+            "/api/poster": api_poster,
+            "/api/tree": api_tree,
         }
         handler = routes.get(path)
         if handler is None:

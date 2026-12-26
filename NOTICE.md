@@ -51,6 +51,43 @@ SOFTWARE.
 
 维基文库文本按其页面声明属公有领域（PD-old），同时维基文库社区贡献部分采用 CC BY-SA 4.0；本包对古籍原文的使用属于公有领域复制与引用，并在此及 `references/sources.md` 中保留来源链接与校勘说明。
 
+### 1.4 dzcmemory-web/bazi-ziwei-skills（MIT）
+
+- 来源：https://github.com/dzcmemory-web/bazi-ziwei-skills （快照 `2cde65c`，2026-08-30）
+- 版权：Copyright (c) 2026 dzcmemory-web
+- 许可：MIT License（全文见下）
+- 使用：本包自 v1.6.0 起移植 / 改编了该仓库的以下部分（其排盘引擎依赖 mingpan、iztro 等未引入，本包排盘仍为独立实现）：
+  - `calculator/bazi-enrich/*.ts`（enrichBazi 算法补层）→ `scripts/lib/bazi_enrich.py`：格局 / 旺衰评分 / 调候用神 / 月令五行旺相休囚死 / 五行统计 / 天干关系 / 地支关系（含拱合、拱会、暗合）/ 整柱判定（盖头、截脚、天地同气）/ 自坐 / 星运 / 纳音；作为「算法补层 · 参考信号」并入 `bazi.enrich`、事实单与树状文本。
+  - `calculator/dump-text.ts`（文墨天机风格树状文本）→ `scripts/lib/tree_text.py`：CLI `--format text` 与 `POST /api/tree`。
+  - `prompts/bazi-prompt.md`、`prompts/ziwei-prompt.md`、`prompts/zonghe-yinzheng-prompt.md`、`prompts/zonghe-poster.md` → `web/ai.py` 的 `bazi` / `ziwei` / `zonghe` / `poster` 四类提示词（按本包事实单、页面补算与固定声明改写）。
+  - `templates/UI-DESIGN.md`、`templates/ziwei-mockup.html`、`templates/report-zonghe-poster.html`（视觉方向、配色 token 与版式结构）→ `web/templates/` 的三套海报样式与页面骨架（`poster-base.css`、`bazi-pan.css|html`、`ziwei-pan.css|html`、`zonghe-poster.css|html`）及 `web/posters.py` 的渲染逻辑；本包实现一律使用系统字体栈、内联 CSS，不引用字体 CDN 或任何外部资源。
+  - `templates/OUTPUT-SCHEMA.md`（「八字+紫微 Skill 输出结构规范 v2.0」）→ `references/output-schema.md`：正文原样保留，仅前置导入与本地化说明，作为海报与报告版式的设计参考。
+- MIT 许可全文：
+
+```
+MIT License
+
+Copyright (c) 2026 dzcmemory-web
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## 2. 仅作参考 / 验证、未复制代码的项目
 
 ### 2.1 Renhuai123/ziwei-2.0（未附许可证）
@@ -76,12 +113,6 @@ SOFTWARE.
 - 来源：https://github.com/DestinyLinker/MingLi-Bench （快照 `b743328`，2026-05-10）
 - 版权：Copyright (c) 2026 MingLi-Bench Contributors；MIT License
 - 本包**未打包其代码**；仅从 `data/fortune_api_results.json` 抽取 32 例紫微预排盘结果（星曜、宫位、大限、小限、四化、农历等事实字段），存于 `tests/fixtures/mingli_bench_ziwei_32.json`，用于 `tests/test_sanming.py::ZiweiTests.test_against_mingli_bench_32_cases` 的回归对照。差异与放行项见 `references/ziwei.md` 第 12 节。
-
-### 2.5 dzcmemory-web/bazi-ziwei-skills（MIT）
-
-- 来源：https://github.com/dzcmemory-web/bazi-ziwei-skills （快照 `2cde65c`，2026-08-30）
-- 版权：Copyright (c) 2026 dzcmemory-web；MIT License
-- 本包**未复制其代码、提示词或模板**；仅参考其“排盘结果 + 提示词模板交给 AI 本体解读”的产品思路，作为网页端 AI 解读与「提示词包」方向的参考。`web/ai.py`、`web/daming1566.py`、`web/static/js/ai.js` 及相关提示词、角色设定卡均为独立编写；其中《大明王朝1566》（2007 年电视剧）角色性格卡是本包为趣味匹配环节自行整理的概括性描述，不含剧本台词原文，亦不代表对剧中或历史人物的评价。
 
 ## 3. 古籍与历史局限声明
 

@@ -9,9 +9,9 @@
 | [Hsiao-Feng/MeiHuaYiShu-Analysis](https://github.com/Hsiao-Feng/MeiHuaYiShu-Analysis) | `4df7546`（2025-08-18） | MIT | 采用“体用生克、互变卦、十八类占”的功能思路；未复用其 HTML/JS 代码，起卦、卦爻辞、旺衰、规则均独立实现。其古籍文本为公有领域《梅花易数》。 |
 | [SylarLong/iztro](https://github.com/SylarLong/iztro) | `70fce09`（2026-12-17） | MIT | **仅用于对照验证**，未打包进技能。对照使用 `py-iztro 0.1.5` wheel 内的 `iztro-2.5.0.min.js` 离线执行，核对命宫/身宫/五行局/十四主星/十四辅星/四化/庙旺/38 杂曜/大限。 |
 | [DestinyLinker/MingLi-Bench](https://github.com/DestinyLinker/MingLi-Bench) | `b743328`（2026-05-10） | MIT | **仅取预排盘事实字段作对照数据**：从 `data/fortune_api_results.json` 抽取 32 例紫微命盘（星曜、宫位、大限、小限、四化、农历等），存为 `tests/fixtures/mingli_bench_ziwei_32.json`；未打包其代码。对照结果与差异见 `references/ziwei.md` 第 12 节、`NOTICE.md` §2.4。 |
-| [dzcmemory-web/bazi-ziwei-skills](https://github.com/dzcmemory-web/bazi-ziwei-skills) | `2cde65c`（2026-08-30） | MIT | **仅参考产品思路**（排盘结果 + 提示词模板 + AI 解读、网页联动方向）；本包网页端 AI 解读提示词、角色匹配与页面实现均为独立编写，未复制其代码、提示词或模板。见 `NOTICE.md` §2.5。 |
+| [dzcmemory-web/bazi-ziwei-skills](https://github.com/dzcmemory-web/bazi-ziwei-skills) | `2cde65c`（2026-08-30） | MIT | 自 v1.6.0 起按 MIT 移植 / 改编：`enrichBazi` 算法补层 → `scripts/lib/bazi_enrich.py`、`dump-text` 树状文本 → `scripts/lib/tree_text.py`、AI 提示词 → `web/ai.py`、海报与 UI 模板 → `web/templates/`（Copyright (c) 2026 dzcmemory-web）。见 `NOTICE.md` §1.4。 |
 
-> 说明：`py-iztro` 仅在构建阶段用于提取 iztro 2.5.0 浏览器包进行测试，未随技能分发。`lunar-python` 仅用于验证农历转换，未随技能分发。`tests/fixtures/mingli_bench_ziwei_32.json` 是 MingLi-Bench 预排盘数据的事实字段摘录（随测试分发，MIT，见 `NOTICE.md` §2.4）。`bazi-ziwei-skills` 仅作思路参考，未复制代码或提示词。
+> 说明：`py-iztro` 仅在构建阶段用于提取 iztro 2.5.0 浏览器包进行测试，未随技能分发。`lunar-python` 仅用于验证农历转换，未随技能分发。`tests/fixtures/mingli_bench_ziwei_32.json` 是 MingLi-Bench 预排盘数据的事实字段摘录（随测试分发，MIT，见 `NOTICE.md` §2.4）。`bazi-ziwei-skills` 的 `enrichBazi`、`dump-text`、AI 提示词与海报/UI 模板已按 MIT 移植 / 改编（Copyright (c) 2026 dzcmemory-web，见 `NOTICE.md` §1.4）。
 
 ## 2. 古籍底本与校勘
 
@@ -61,7 +61,7 @@
 - **六爻**：新增 `advance_retreat`（进/退神）、`fanfu`（内外卦反吟/伏吟）、`sanhe`（卦内三合/动变三合/日月补凑/虚三待用及空破条件）、`moving_pattern`（独发/独静/全静/全动）。以《增删卜易》例验证：比之井为内卦反吟、临之中孚为外卦反吟、姤之恒为外卦伏吟；水雷屯二爻寅化卯为进神、乾之履三爻辰化丑为退神。
 - **梅花**：新增 `external_context`（仅记录用户 `--waiying`/`--self-state` 提供的外应/己身动静，不自动生成）与 `yingqi`（按《占卜克应之诀》数应/理应的低置信候选窗口与数字）。观梅锚点验证吉期候选含金/土、阻力候选含火，数应含 5 与全卦数 20。
 - **网页端补算（`web/supplement.py`）**：星宿按**出生农历**（`bazi.input.lunar`，含闰月与晚子时前日期）起二十七宿（不含牛宿），缺失时退回紫微安星农历；闰月按本月计并在 `note` 注明；若与紫微晚子时换日安星日不同（如 1990-11-15 23:30：出生农历九月廿九 vs 安星九月三十），`note` 说明差异。命卦按八字年柱（立春年）起三元数；命宫/身宫用子平法，与紫微同名宫位不是同一体系。
-- **网页端 AI 解读（`web/ai.py`、`web/server.py`、`web/static/js/ai.js`）**：提示词强制以《排盘事实单》《页面补算》为唯一数据来源、只引随附古籍原文清单、不同体系冲突须直说、结尾附固定免责声明；`kind=global` 与 `kind=character` 两类；OpenAI 兼容（`max_completion_tokens` 回退重试）与 Anthropic（`anthropic-version: 2026-10-21`、`anthropic-beta: server-side-fallback-2026-07-01` + `fallbacks:"default"`，不支持时去字段重试）两类接口；HTTP 错误详情脱敏后不回显 API Key。测试用本机 mock 接口验证（`tests/test_web_ai.py`，27 项），不发起真实外网请求。
+- **网页端 AI 解读（`web/ai.py`、`web/server.py`、`web/static/js/ai.js`、`web/ai_cli.py`）**：提示词强制以《排盘事实单》《页面补算》为唯一数据来源、只引随附古籍原文清单、不同体系冲突须直说、结尾附固定免责声明；六类（`bazi` / `ziwei` / `zonghe` / `poster` / `global` / `character`）；OpenAI 兼容（`max_completion_tokens` 回退重试）与 Anthropic（`anthropic-version: 2026-10-21`、`anthropic-beta: server-side-fallback-2026-07-01` + `fallbacks:"default"`，不支持时去字段重试）两类接口；HTTP 错误详情脱敏后不回显 API Key。**API Key 解析顺序**：请求/`--api-key` > `SANMING_AI_API_KEY` > 自动复用 harness 环境变量（`HARNESS_KEY_SOURCES`：`ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、`OPENAI_API_KEY`、`DEEPSEEK_API_KEY` 等 15 个，`ANTHROPIC_*`/`OPENAI_API_KEY` 另尊重 `*_BASE_URL`/`*_MODEL`）> 报错提示用户提供；自动检测到的 Key 只发往所属服务主机或本机回环地址，显式换了 provider/Base URL 时拒绝携带并在报错中注明来源变量名。测试用本机 mock 接口验证（`tests/test_web_ai.py`，46 项），不发起真实外网请求。
 
 ## 4. 已知局限（必须向用户如实说明）
 

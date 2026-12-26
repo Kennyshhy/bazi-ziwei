@@ -25,8 +25,47 @@ const PRESETS_FALLBACK = [
   { id: "custom", label: "自定义", provider: "openai", baseUrl: "", model: "" },
 ];
 
-const KIND_TITLES = { global: "全局命理解读", character: "《大明王朝1566》角色匹配" };
-const KIND_BUTTONS = { global: "生成全局命理解读", character: "角色匹配 · 《大明王朝1566》" };
+const KIND_TITLES = {
+  bazi: "八字命理解读",
+  ziwei: "紫微斗数解读",
+  zonghe: "八字·紫微综合印证",
+  poster: "综合印证海报（JSON）",
+  global: "全局命理解读",
+  character: "《大明王朝1566》角色匹配",
+};
+const KIND_BUTTONS = {
+  bazi: "生成八字解读",
+  ziwei: "生成紫微解读",
+  zonghe: "生成综合印证",
+  poster: "生成综合印证海报",
+  global: "生成全局命理解读",
+  character: "角色匹配 · 《大明王朝1566》",
+};
+
+// 结果页三个页签各自可用的 AI 类型：八字独立 / 紫微独立 / 综合印证与扩展
+const SCOPES = {
+  bazi: ["bazi"],
+  ziwei: ["ziwei"],
+  zonghe: ["zonghe", "poster", "global", "character"],
+};
+
+const SCOPE_HEADINGS = {
+  bazi: "AI 解读 · 八字独立",
+  ziwei: "AI 解读 · 紫微独立",
+  zonghe: "AI 解读 · 综合印证与扩展",
+};
+
+const SCOPE_HINTS = {
+  bazi: "只依据上方八字事实单（四柱、十神、藏干、格局旺衰、大运流年等）生成八字独立解读，不与紫微混写；紫微解读请到「紫微斗数」页签单独生成。只有你点击下面的按钮时，排盘事实单才会经本机服务发往你填写的接口；不配置接口也可以复制「提示词包」交给任意 AI。",
+  ziwei: "只依据上方紫微斗数事实单（十二宫、星曜、四化、大限等）生成紫微独立解读，不与八字混写；八字解读请到「八字命盘」页签单独生成。只有你点击下面的按钮时，排盘事实单才会经本机服务发往你填写的接口；不配置接口也可以复制「提示词包」交给任意 AI。",
+  zonghe: "综合印证同时对照八字与紫微两侧盘面事实做交叉印证；另有「综合印证海报（JSON）」由 AI 输出结构化 JSON 并自动套版成单文件水墨海报，以及全局合参与《大明王朝1566》角色匹配。只有你点击下面的按钮时，排盘事实单才会经本机服务发往你填写的接口；不配置接口也可以复制「提示词包」交给任意 AI。",
+};
+
+/** 从按钮的 data-ai-kind 取合法 kind，非法或缺失时回退到 fallback */
+function kindOf(btn, fallback = "global") {
+  const k = btn && btn.dataset ? btn.dataset.aiKind : "";
+  return k && Object.prototype.hasOwnProperty.call(KIND_TITLES, k) ? k : fallback;
+}
 
 function defaultSettings() {
   const p = PRESETS_FALLBACK[0];
@@ -46,12 +85,13 @@ const state = {
   settingsOpen: false,
   testing: false,
   selftest: null,         // { ok, text }
-  active: null,           // 正在生成的 kind："global" | "character" | null
+  active: null,           // 正在生成的 kind："bazi" | "ziwei" | "zonghe" | "poster" | "global" | "character" | null
   abort: null,            // AbortController
   timerId: null,
   timerStart: 0,
-  view: "global",         // 当前展示的解读页签
-  results: {},            // kind -> { text, model, ... }
+  scope: "zonghe",        // 当前 AI 卡片所在的结果页签范围："bazi" | "ziwei" | "zonghe"
+  view: "zonghe",         // 当前展示的解读页签（由 renderAiCard 按 scope 归一）
+  results: {},            // kind -> { text, model, poster, ... }
   errors: {},             // kind -> string
   notices: {},            // kind -> string（如「已停止生成」）
   promptBusy: null,       // 正在生成提示词包的 kind
@@ -209,7 +249,8 @@ function ensureChart(data, payload) {
   state.errors = {};
   state.notices = {};
   state.promptBusy = null;
-  state.view = "global";
+  // 由下一次 renderAiCard 按当前 scope 归一为 kinds[0]（八字 / 紫微 / 综合印证）
+  state.view = "";
 }
 
 function startTimer() {
@@ -360,7 +401,12 @@ function envLineHtml() {
     return state.statusLoaded ? "" : '<p class="ai-env">正在检测环境变量里的默认接口…</p>';
   }
   if (st.hasKey) {
-    return `<p class="ai-env">检测到环境变量已配置 API Key（${esc(providerName(st.provider))} · ${esc(st.model)} · ${esc(hostOf(st.baseUrl))}）：下面 API Key 留空就用环境变量里的；页面里填写的字段优先。</p>`;
+    const via = st.keySource === "SANMING_AI_API_KEY"
+      ? "检测到环境变量 SANMING_AI_API_KEY"
+      : (st.keyLabel
+        ? `已自动复用当前 harness 的 ${esc(st.keyLabel)}`
+        : "检测到环境变量已配置 API Key");
+    return `<p class="ai-env">${via}（${esc(providerName(st.provider))} · ${esc(st.model)} · ${esc(hostOf(st.baseUrl))}）：下面 API Key 留空就直接使用；页面里填写的字段优先。</p>`;
   }
   if (st.configured) {
     return `<p class="ai-env">检测到环境变量已指向本机接口（${esc(st.provider)} · ${esc(hostOf(st.baseUrl))}）：API Key 留空即可直接使用。</p>`;
@@ -416,7 +462,7 @@ function settingsHtml() {
       </div>
       <div class="field">
         <label class="label" for="aiMaxTokens">最大输出 tokens <span class="opt">选填</span></label>
-        <input class="input" type="number" id="aiMaxTokens" data-ai-field="maxTokens" value="${esc(s.maxTokens)}" min="64" max="16384" step="1" placeholder="留空用默认（4096 / 16000）">
+        <input class="input" type="number" id="aiMaxTokens" data-ai-field="maxTokens" value="${esc(s.maxTokens)}" min="64" max="64000" step="1" placeholder="留空用默认（4096 / 16000）">
       </div>
     </div>
     <div class="field">
@@ -448,7 +494,7 @@ function resultPaneHtml() {
     parts.push(`<div class="ai-progress" role="status">
       <span class="spinner"></span>
       <div>
-        <b>正在生成${esc(KIND_TITLES[kind])}…</b>
+        <b>正在生成${esc(KIND_TITLES[kind] || "解读")}…</b>
         <p class="mini-hint">已用 <span id="aiTimer2">0</span> 秒 · 请求经本机服务发往你填写的 AI 接口，生成期间可以点上方「停止」取消。</p>
       </div>
     </div>`);
@@ -459,7 +505,7 @@ function resultPaneHtml() {
       <p>${esc(err)}</p>
       <div class="ai-error-actions">
         <button type="button" class="btn btn-sm" data-ai-action="toggle-settings">打开接口设置</button>
-        <button type="button" class="btn btn-sm" data-ai-action="prompt" data-ai-kind="${kind}">改复制提示词包</button>
+        <button type="button" class="btn btn-sm" data-ai-action="prompt" data-ai-kind="${esc(kind)}">改复制提示词包</button>
       </div>
     </div>`);
   }
@@ -477,30 +523,77 @@ function resultPaneHtml() {
     if (res.elapsedMs) meta.push(`<span class="mini-hint">用时 ${Math.max(1, Math.round(res.elapsedMs / 1000))} 秒</span>`);
     if (inT || outT) meta.push(`<span class="mini-hint">tokens ${inT} → ${outT}</span>`);
     if (res.truncated) meta.push('<span class="tag tag-warn">输出可能被截断</span>');
-    parts.push(`<div class="ai-result">
-      <div class="ai-result-head">
-        <div class="ai-meta">${meta.join("")}</div>
-        <div class="action-bar">
-          <button type="button" class="btn btn-sm" data-ai-action="copy-result" data-ai-kind="${kind}">复制解读</button>
-          <button type="button" class="btn btn-sm btn-ghost" data-ai-action="download-result" data-ai-kind="${kind}">下载 Markdown</button>
+    const metaHtml = meta.join("");
+    const truncatedWarn = res.truncated ? '<div class="warn-box"><p><strong>提示</strong>本次输出达到最大输出 tokens 上限，内容可能没有写完。可在「接口设置」里把「最大输出 tokens」调大（如 40000，上限 64000）后重试。</p></div>' : "";
+    const disclaimer = res.disclaimer ? `<p class="disclaimer-note ai-disclaimer">${esc(res.disclaimer)}</p>` : "";
+    const characterNote = res.characterNote ? `<p class="ai-fine">${esc(res.characterNote)}</p>` : "";
+    const fine = '<p class="ai-fine">以上内容由 AI 生成，仅供传统文化研究与娱乐参考；请对照盘面事实自行判断，重要决定请以现实情况与专业意见为准。</p>';
+    const poster = res.poster && typeof res.poster === "object" ? res.poster : null;
+    const posterHtml = kind === "poster" && poster && poster.html ? String(poster.html) : "";
+    const posterErr = kind === "poster" && poster && poster.parseError ? String(poster.parseError) : "";
+
+    if (posterHtml) {
+      // 综合印证海报：AI 输出 JSON 由服务端套版成单文件 HTML，这里直接预览
+      parts.push(`<div class="ai-result">
+        <div class="ai-result-head">
+          <div class="ai-meta">${metaHtml}</div>
+          <div class="action-bar">
+            <button type="button" class="btn btn-sm btn-primary" data-ai-action="download-poster" data-ai-kind="poster">下载 HTML 海报</button>
+            <button type="button" class="btn btn-sm" data-ai-action="copy-result" data-ai-kind="poster">复制 JSON</button>
+          </div>
         </div>
-      </div>
-      ${res.truncated ? '<div class="warn-box"><p><strong>提示</strong>本次输出达到最大输出 tokens 上限，内容可能没有写完。可在「接口设置」里调大「最大输出 tokens」后重试。</p></div>' : ""}
-      <article class="ai-body">${renderMarkdownLite(res.text)}</article>
-      ${res.disclaimer ? `<p class="disclaimer-note ai-disclaimer">${esc(res.disclaimer)}</p>` : ""}
-      ${res.characterNote ? `<p class="ai-fine">${esc(res.characterNote)}</p>` : ""}
-      <p class="ai-fine">以上内容由 AI 生成，仅供传统文化研究与娱乐参考；请对照盘面事实自行判断，重要决定请以现实情况与专业意见为准。</p>
-    </div>`);
+        ${truncatedWarn}
+        ${posterErr ? `<div class="warn-box"><p><strong>海报解析提示</strong>${esc(posterErr)}</p></div><article class="ai-body">${renderMarkdownLite(res.text)}</article>` : ""}
+        <iframe class="poster-frame" title="综合印证海报" sandbox="allow-same-origin" srcdoc="${esc(posterHtml)}"></iframe>
+        <details class="fold"><summary>AI 返回的 JSON 与原始文本</summary><pre>${esc(res.text)}</pre></details>
+        ${disclaimer}
+        ${characterNote}
+        ${fine}
+      </div>`);
+    } else if (kind === "poster" && posterErr) {
+      // JSON 解析失败：提示错误，并照常展示原始文本
+      parts.push(`<div class="ai-result">
+        <div class="ai-result-head">
+          <div class="ai-meta">${metaHtml}</div>
+          <div class="action-bar">
+            <button type="button" class="btn btn-sm" data-ai-action="copy-result" data-ai-kind="poster">复制 JSON</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-ai-action="download-result" data-ai-kind="poster">下载 Markdown</button>
+          </div>
+        </div>
+        ${truncatedWarn}
+        <div class="warn-box"><p><strong>海报解析失败</strong>AI 返回的内容未能解析为海报 JSON：${esc(posterErr)}。下面先显示原始文本，可复制后手动检查。</p></div>
+        <article class="ai-body">${renderMarkdownLite(res.text)}</article>
+        ${disclaimer}
+        ${characterNote}
+        ${fine}
+      </div>`);
+    } else {
+      parts.push(`<div class="ai-result">
+        <div class="ai-result-head">
+          <div class="ai-meta">${metaHtml}</div>
+          <div class="action-bar">
+            <button type="button" class="btn btn-sm" data-ai-action="copy-result" data-ai-kind="${esc(kind)}">复制解读</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-ai-action="download-result" data-ai-kind="${esc(kind)}">下载 Markdown</button>
+          </div>
+        </div>
+        ${truncatedWarn}
+        <article class="ai-body">${renderMarkdownLite(res.text)}</article>
+        ${disclaimer}
+        ${characterNote}
+        ${fine}
+      </div>`);
+    }
   }
 
   if (!parts.length) {
-    const action = kind === "global" ? "「生成全局命理解读」" : "「角色匹配 · 《大明王朝1566》」";
-    parts.push(`<p class="ai-empty">还没有生成${esc(KIND_TITLES[kind])}。点上方${action}即可；没有 API Key 的话，可先生成提示词包，复制给任意 AI 本体。</p>`);
+    const btnLabel = KIND_BUTTONS[kind] || KIND_TITLES[kind] || "生成解读";
+    parts.push(`<p class="ai-empty">还没有生成${esc(KIND_TITLES[kind] || "解读")}。点上方「${esc(btnLabel)}」即可；没有 API Key 的话，可先生成提示词包，复制给任意 AI 本体。</p>`);
   }
   return parts.join("");
 }
 
-function renderTabs() {
+function renderTabs(kinds) {
+  if (!kinds || kinds.length <= 1) return "";
   const tab = (kind) => {
     const on = state.view === kind;
     const done = !!state.results[kind];
@@ -511,27 +604,48 @@ function renderTabs() {
     else if (done) dot = '<span class="ai-dot is-done" aria-hidden="true"></span>';
     return `<button type="button" class="seg-btn${on ? " is-active" : ""}" role="tab" aria-selected="${on ? "true" : "false"}" data-ai-action="view" data-ai-kind="${kind}">${dot}${esc(KIND_TITLES[kind])}</button>`;
   };
-  return `<div class="ai-tabs"><div class="seg" role="tablist" aria-label="AI 解读页签">${tab("global")}${tab("character")}</div></div>`;
+  return `<div class="ai-tabs"><div class="seg" role="tablist" aria-label="AI 解读页签">${kinds.map(tab).join("")}</div></div>`;
 }
 
 /**
  * 渲染「AI 解读」卡片。由 chart.js 在全局模式的 renderChart() 里拼进结果区。
  * @param {object} data    /api/chart 返回的盘面数据
  * @param {object} payload 排盘请求体（事实单沿用同一口径）
+ * @param {object} opts    { scope: "bazi" | "ziwei" | "zonghe" } 当前结果页签范围
  */
-export function renderAiCard(data, payload) {
+export function renderAiCard(data, payload, opts = {}) {
   ensureChart(data, payload);
+  const scope = opts.scope && Object.prototype.hasOwnProperty.call(SCOPES, opts.scope) ? opts.scope : "zonghe";
+  state.scope = scope;
+  const kinds = SCOPES[scope];
+  if (!kinds.includes(state.view)) state.view = kinds[0];
   const s = state.settings;
   const active = state.active;
   const busyAny = !!active || !!state.promptBusy;
   const disabled = busyAny ? " disabled" : "";
   const modelLine = `${esc(providerName(s.provider))} · ${esc(s.model || "未填模型")}${s.baseUrl ? ` · ${esc(hostOf(s.baseUrl))}` : ""}`;
+  const heading = SCOPE_HEADINGS[scope] || SCOPE_HEADINGS.zonghe;
+  const hint = SCOPE_HINTS[scope] || SCOPE_HINTS.zonghe;
 
-  return `<section class="card ai-card" id="aiCard" aria-label="AI 解读">
+  const genButtons = kinds.map((kind, i) => {
+    const running = active === kind;
+    const cls = i === 0 ? "btn btn-primary" : "btn";
+    const runningText = kind === "character" ? "正在匹配角色…" : `正在生成${KIND_TITLES[kind]}…`;
+    const label = running ? `<span class="spinner"></span> ${esc(runningText)}` : esc(KIND_BUTTONS[kind] || KIND_TITLES[kind]);
+    return `<button type="button" class="${cls}" data-ai-action="generate" data-ai-kind="${kind}"${disabled}>${label}</button>`;
+  }).join("");
+
+  const promptButtons = kinds.map((kind) => {
+    const busy = state.promptBusy === kind;
+    const label = busy ? '<span class="spinner"></span> 生成中…' : `提示词包 · ${esc(KIND_TITLES[kind])}`;
+    return `<button type="button" class="btn btn-sm" data-ai-action="prompt" data-ai-kind="${kind}"${state.promptBusy ? " disabled" : ""}>${label}</button>`;
+  }).join("");
+
+  return `<section class="card ai-card" id="aiCard" data-scope="${scope}" aria-label="AI 解读">
     <div class="sec-head">
       <div>
-        <h3 class="sec-title">AI 解读 <span class="tag tag-soft">联动 AI 本体</span></h3>
-        <p class="hint">基于上方排盘事实单，生成八字全局、紫微斗数、命卦与星宿的合参解读，还有《大明王朝1566》角色匹配小环节。只有你点击下面的按钮时，排盘事实单才会经本机服务发往你填写的接口；不配置接口也可以复制「提示词包」交给任意 AI。</p>
+        <h3 class="sec-title">${esc(heading)} <span class="tag tag-soft">联动 AI 本体</span></h3>
+        <p class="hint">${esc(hint)}</p>
       </div>
       <div class="action-bar">
         <button type="button" class="btn btn-sm btn-ghost" data-ai-action="toggle-settings" aria-expanded="${state.settingsOpen ? "true" : "false"}" aria-controls="aiSettings">接口设置</button>
@@ -540,8 +654,7 @@ export function renderAiCard(data, payload) {
     </div>
 
     <div class="ai-run-row">
-      <button type="button" class="btn btn-primary" data-ai-action="generate" data-ai-kind="global"${disabled}>${active === "global" ? '<span class="spinner"></span> 正在生成全局解读…' : esc(KIND_BUTTONS.global)}</button>
-      <button type="button" class="btn" data-ai-action="generate" data-ai-kind="character"${disabled}>${active === "character" ? '<span class="spinner"></span> 正在匹配角色…' : esc(KIND_BUTTONS.character)}</button>
+      ${genButtons}
       ${active ? '<button type="button" class="btn btn-sm btn-ghost" data-ai-action="stop">停止</button>' : ""}
     </div>
     <div class="ai-run-meta">
@@ -551,13 +664,12 @@ export function renderAiCard(data, payload) {
 
     <div class="ai-prompt-row">
       <span class="mini-hint">没有 API Key？生成提示词包，粘贴给 Cherry Studio / Claude / ChatGPT 等任意 AI：</span>
-      <button type="button" class="btn btn-sm" data-ai-action="prompt" data-ai-kind="global"${state.promptBusy ? " disabled" : ""}>${state.promptBusy === "global" ? '<span class="spinner"></span> 生成中…' : "提示词包 · 全局解读"}</button>
-      <button type="button" class="btn btn-sm" data-ai-action="prompt" data-ai-kind="character"${state.promptBusy ? " disabled" : ""}>${state.promptBusy === "character" ? '<span class="spinner"></span> 生成中…' : "提示词包 · 角色匹配"}</button>
+      ${promptButtons}
     </div>
 
     ${state.settingsOpen ? settingsHtml() : ""}
 
-    ${renderTabs()}
+    ${renderTabs(kinds)}
     <div class="ai-pane" role="tabpanel">${resultPaneHtml()}</div>
   </section>`;
 }
@@ -566,7 +678,8 @@ function refreshAiCard() {
   const el = document.getElementById("aiCard");
   if (!el) return;
   const wrap = document.createElement("div");
-  wrap.innerHTML = renderAiCard(state.chartRef, state.chartPayload);
+  // 保留当前结果页签对应的 scope，避免刷新时把八字/紫微卡片切回综合印证
+  wrap.innerHTML = renderAiCard(state.chartRef, state.chartPayload, { scope: state.scope });
   const fresh = wrap.firstElementChild;
   if (fresh) el.replaceWith(fresh);
 }
@@ -674,13 +787,12 @@ function onAction(action, btn) {
     return;
   }
   if (action === "view") {
-    const k = btn.dataset.aiKind === "character" ? "character" : "global";
-    state.view = k;
+    state.view = kindOf(btn);
     refreshAiCard();
     return;
   }
   if (action === "generate") {
-    runInterpret(btn.dataset.aiKind === "character" ? "character" : "global");
+    runInterpret(kindOf(btn));
     return;
   }
   if (action === "stop") {
@@ -688,7 +800,7 @@ function onAction(action, btn) {
     return;
   }
   if (action === "prompt") {
-    runPrompt(btn.dataset.aiKind === "character" ? "character" : "global");
+    runPrompt(kindOf(btn));
     return;
   }
   if (action === "test") {
@@ -700,21 +812,38 @@ function onAction(action, btn) {
     return;
   }
   if (action === "copy-result") {
-    const res = state.results[btn.dataset.aiKind];
+    const kind = kindOf(btn);
+    const res = state.results[kind];
     if (!res) return;
+    const copied = kind === "poster" ? "已复制海报 JSON 原始文本" : "已复制解读正文";
     copyText(res.text)
-      .then(() => toast("已复制解读正文"))
+      .then(() => toast(copied))
       .catch((err) => toast((err && err.message) || "复制失败", { error: true }));
     return;
   }
   if (action === "download-result") {
-    const kind = btn.dataset.aiKind === "character" ? "character" : "global";
+    const kind = kindOf(btn);
     const res = state.results[kind];
     if (!res) return;
     const p = state.chartPayload || {};
     const safe = (s) => String(s || "").replace(/[^\w一-龥.-]+/g, "");
     const filename = `sanming-ai-${kind}-${safe(p.date) || "chart"}.md`;
     downloadText(filename, res.text, "text/markdown;charset=utf-8");
+    toast(`已开始下载 ${filename}`);
+    return;
+  }
+  if (action === "download-poster") {
+    const kind = kindOf(btn, "poster");
+    const res = state.results[kind];
+    const html = res && res.poster && res.poster.html ? String(res.poster.html) : "";
+    if (!html) {
+      toast("海报尚未生成或已失效，请重新生成", { error: true });
+      return;
+    }
+    const p = state.chartPayload || {};
+    const safe = (s) => String(s || "").replace(/[^\w一-龥.-]+/g, "");
+    const filename = `sanming-poster-zonghe-${safe(p.date) || "chart"}.html`;
+    downloadText(filename, html, "text/html;charset=utf-8");
     toast(`已开始下载 ${filename}`);
     return;
   }
@@ -752,9 +881,15 @@ async function runInterpret(kind) {
       { signal: ctrl.signal },
     );
     if (state.runToken !== token) return;
-    if (!res || !res.text) throw new Error("服务端未返回解读正文");
+    const poster = res && res.poster && typeof res.poster === "object" ? res.poster : null;
+    if (!res || (!res.text && !(poster && poster.html))) throw new Error("服务端未返回解读正文");
+    const text = res.text
+      ? String(res.text)
+      : (poster && poster.json !== undefined && poster.json !== null
+        ? (typeof poster.json === "string" ? poster.json : JSON.stringify(poster.json, null, 2))
+        : "");
     state.results[kind] = {
-      text: res.text,
+      text,
       title: res.title || KIND_TITLES[kind],
       provider: res.provider || state.settings.provider,
       model: res.model || state.settings.model,
@@ -764,6 +899,7 @@ async function runInterpret(kind) {
       usage: res.usage || {},
       disclaimer: res.disclaimer || "",
       characterNote: res.characterNote || "",
+      poster: res.poster || null,
       elapsedMs: Date.now() - started,
     };
     delete state.errors[kind];
@@ -839,11 +975,13 @@ async function runTest() {
 function openHelp() {
   const html = `<div class="ai-help">
     <ol>
-      <li><b>推荐：填自己的 API Key 直连。</b>点「接口设置」，选服务预设（DeepSeek、Kimi、通义、智谱、OpenAI、Claude、本机 Ollama 等），填 API Key 与模型名，点「测试连接」确认可用，再点「生成全局命理解读」或「角色匹配 · 《大明王朝1566》」。</li>
-      <li><b>不想填 Key：用提示词包。</b>点「提示词包 · 全局解读」或「提示词包 · 角色匹配」，页面会把系统指令、排盘事实单与固定输出结构打包成一段文字；在弹窗里点「复制」，粘贴到 Cherry Studio、Claude、ChatGPT 等任意 AI 即可。</li>
+      <li><b>推荐：填自己的 API Key 直连。</b>点「接口设置」，选服务预设（DeepSeek、Kimi、通义、智谱、OpenAI、Claude、本机 Ollama 等），填 API Key 与模型名，点「测试连接」确认可用，再点对应页签里的生成按钮。</li>
+      <li><b>八字与紫微分开解读。</b>结果页分为「八字命盘 / 紫微斗数 / 综合印证」三个页签：<b>八字独立</b>解读只依据八字事实单（四柱、十神、藏干、格局旺衰、大运流年等）；<b>紫微独立</b>解读只依据紫微斗数事实单（十二宫、星曜、四化、大限等）；<b>综合印证</b>才把两侧盘面放在一起交叉对照。三份结果互不覆盖，可分别生成。</li>
+      <li><b>综合印证海报（JSON）。</b>在「综合印证」页签里点「生成综合印证海报」，AI 按固定结构输出 JSON，本页自动把 JSON 套版成单文件水墨海报（内嵌在结果里，可预览、可下载 HTML）；也可在综合印证卡片点「综合印证海报」直接用脚本盘面事实生成本地海报，不经过 AI。若 AI 返回的 JSON 解析失败，页面会提示错误并照常显示原始文本。</li>
+      <li><b>扩展：全局合参与角色匹配。</b>「综合印证」页签里另有「生成全局命理解读」（八字、紫微、命卦、星宿等合参）与「角色匹配 · 《大明王朝1566》」：按你的命盘推演性格底色、行事风格、做事态度与压力反应，再从 21 位人物里选 1 位主推、2 位备选。纯属娱乐，不是对剧中或历史人物的评价。</li>
+      <li><b>不想填 Key：用提示词包。</b>每个页签都有对应的「提示词包」按钮，页面会把系统指令、排盘事实单与固定输出结构打包成一段文字；在弹窗里点「复制」，粘贴到 Cherry Studio、Claude、ChatGPT 等任意 AI 即可。</li>
       <li><b>AI 拿到的是什么？</b>就是你刚排出的这张盘：四柱、十神、藏干、大运流年、紫微十二宫、四化、格局，加上七项页面补算（星座、命卦、星宿等）。提示词要求 AI 只依据事实单解读、不得自行改盘，引用古籍只能引用事实单附带的原文，并明确标注补算项仅供参考。</li>
       <li><b>隐私：</b>API Key 只在点击「生成 / 测试连接」时经本机服务转发到你填写的接口，不写入服务器文件、不写日志、不在返回内容或错误信息里显示；勾选「记住」才会保存到本机浏览器。未点击时不会发起任何外网请求。出生信息默认只在本机脚本里处理；点「生成」时，排盘事实单（含出生日期）会发给你设置的 AI 接口。</li>
-      <li><b>角色匹配是什么？</b>按你的命盘推演性格底色、行事风格、做事态度与压力反应，再从《大明王朝1566》的 21 位人物里选最像的 1 位主推、2 位备选。纯属娱乐，不是对剧中或历史人物的评价。</li>
     </ol>
     <p class="hint">提示词包完全由本机 server.py 生成并显示在本页，不会发到任何外部服务。</p>
   </div>`;

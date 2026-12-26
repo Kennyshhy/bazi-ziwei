@@ -48,7 +48,29 @@ const state = {
   busy: false,
   chartSource: null, // 当前 state.data 由哪边排出："global"（表单）| "querent"（问答）
   querent: null,     // 询问者对话：{ step, answers, log, error, completed }
+  resultTab: "bazi", // 全局模式结果页签："bazi" | "ziwei" | "zonghe"
 };
+
+const RESULT_TABS = [
+  { id: "bazi", seal: "八", title: "八字命盘", desc: "四柱 · 格局 · 大运", tip: "四柱八字：四柱十神、藏干、格局旺衰、五行统计、大运流年与独立 AI 解读" },
+  { id: "ziwei", seal: "紫", title: "紫微斗数", desc: "十二宫 · 四化 · 大限", tip: "紫微斗数：十二宫星曜、生年／大限／流年四化、大限与流年命宫、独立 AI 解读" },
+  { id: "zonghe", seal: "合", title: "综合印证", desc: "双盘交叉印证", tip: "综合印证：八字与紫微盘面速览、双盘对照、综合印证海报与 AI 综合解读" },
+];
+
+// 海报弹窗预览内容暂存（iframe 预览 + 下载按钮共用同一份 HTML）
+const posterStore = new Map();
+let posterSeq = 0;
+
+function showPosterModal({ title, html, filename }) {
+  const key = "p" + (++posterSeq);
+  posterStore.set(key, { html, filename });
+  openModal({
+    title,
+    wide: true,
+    html: `<div class="poster-actions"><button type="button" class="btn btn-primary btn-sm" data-poster-download="${key}">下载 HTML 海报</button><span class="mini-hint">单文件 HTML，可直接用浏览器打开或截图分享；不依赖任何外部资源。</span></div>
+      <iframe class="poster-frame" title="${esc(title)}" sandbox="allow-same-origin" srcdoc="${esc(html)}"></iframe>`,
+  });
+}
 
 const SHICHEN = [
   ["子", "子时（23:00–01:00）"],
@@ -118,6 +140,21 @@ export function initChartView() {
     result.addEventListener("click", onResultClick);
     result.addEventListener("change", onResultChange);
   }
+
+  // 海报弹窗里的「下载 HTML 海报」按钮（弹窗在 #chartResult 之外，挂在 document 上）
+  document.addEventListener("click", (e) => {
+    const t = e.target instanceof Element ? e.target : null;
+    if (!t) return;
+    const dl = t.closest("[data-poster-download]");
+    if (!dl) return;
+    const item = posterStore.get(dl.dataset.posterDownload);
+    if (!item) {
+      toast("海报预览已失效，请重新生成", { error: true });
+      return;
+    }
+    downloadText(item.filename, item.html, "text/html;charset=utf-8");
+    toast(`已开始下载 ${item.filename}`);
+  });
 
   // 保存两个空状态模板，之后重绘（切换模式 / 重新开始）可以复用
   const ge = $("#chartEmpty");
@@ -386,7 +423,18 @@ function renderChart() {
     return;
   }
   if (mode === "global") {
-    root.innerHTML = `<div class="result-stack">${renderHead(data, { globalMode: true })}${renderBaziCard(data)}${renderZiweiCard(data)}${renderAiCard(data, state.payload)}</div>`;
+    const tabs = RESULT_TABS.map((t) => t.id);
+    if (!tabs.includes(state.resultTab)) state.resultTab = "bazi";
+    const tab = state.resultTab;
+    root.innerHTML = `<div class="result-stack">
+      ${renderHead(data, { globalMode: true })}
+      ${renderResultTabs(tab)}
+      <div class="result-panel" role="tabpanel" data-panel="${tab}">
+        ${tab === "bazi" ? renderBaziCard(data) + renderAiCard(data, state.payload, { scope: "bazi" }) : ""}
+        ${tab === "ziwei" ? renderZiweiCard(data) + renderAiCard(data, state.payload, { scope: "ziwei" }) : ""}
+        ${tab === "zonghe" ? renderZongheCard(data) + renderAiCard(data, state.payload, { scope: "zonghe" }) : ""}
+      </div>
+    </div>`;
     updateDayunDetail();
     updateZiweiBody();
     return;
@@ -395,6 +443,20 @@ function renderChart() {
     // 询问者模式：只给简化事实头 + 纯文字摘要，不渲染技术盘面与全局工具
     root.innerHTML = `<div class="result-stack">${renderHead(data, { globalMode: false })}${renderQuerentSummary(data)}</div>`;
   }
+}
+
+function renderResultTabs(tab) {
+  const buttons = RESULT_TABS.map((t) => {
+    const on = t.id === tab;
+    return `<button type="button" class="rt-btn${on ? " is-active" : ""}" role="tab" aria-selected="${on ? "true" : "false"}" data-action="result-tab" data-value="${t.id}" data-tip="${esc(t.tip)}">
+      <span class="rt-seal" aria-hidden="true">${esc(t.seal)}</span>
+      <span class="rt-text">
+        <span class="rt-title">${esc(t.title)}</span>
+        <span class="rt-desc">${esc(t.desc)}</span>
+      </span>
+    </button>`;
+  }).join("");
+  return `<div class="result-tabs" role="tablist" aria-label="结果分区：八字命盘 / 紫微斗数 / 综合印证">${buttons}</div>`;
 }
 
 function uniqueStrings(list) {
@@ -474,6 +536,7 @@ function renderHead(data, { globalMode = true } = {}) {
   const actionBar = globalMode
     ? `<div class="action-bar">
         <button type="button" class="btn btn-sm" data-action="chart-factsheet">事实单 Markdown</button>
+        <button type="button" class="btn btn-sm" data-action="chart-tree">文本盘（树状）</button>
         <button type="button" class="btn btn-sm" data-action="chart-copy-json">复制 JSON</button>
         <button type="button" class="btn btn-sm" data-action="chart-download-json">下载 JSON</button>
       </div>`
@@ -906,6 +969,207 @@ function openShenshaModal(entry) {
   openModal({ title: `神煞 · ${entry.name}`, html, copy });
 }
 
+// ---------------------------------------------------------------------------
+// 渲染：算法补层（格局 / 旺衰 / 调候 / 五行统计 / 干支关系）
+// ---------------------------------------------------------------------------
+
+const WX_PHASE_CLASS = { 旺: "wang", 相: "xiang", 休: "xiu", 囚: "qiu", 死: "si" };
+
+function fmtScore(value) {
+  if (value === null || value === undefined || value === "") return "—";
+  const n = Number(value);
+  if (!Number.isFinite(n)) return String(value);
+  const r = Math.round(n * 100) / 100;
+  return `${r > 0 ? "+" : ""}${r}`;
+}
+
+function fmtNum(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "—";
+  return String(Math.round(n * 100) / 100);
+}
+
+/** 旺衰综合分区间（约 −12 ～ +12）：≥8 极旺 / ≥3 偏旺 / >−2.5 中和 / >−8 偏弱 / 其余极弱 */
+function wangshuaiVerdictOf(score) {
+  if (score >= 8) return "极旺";
+  if (score >= 3) return "偏旺";
+  if (score > -2.5) return "中和";
+  if (score > -8) return "偏弱";
+  return "极弱";
+}
+
+function renderEnrichPanel(bz) {
+  const en = bz && bz.enrich;
+  if (!en || en.available === false) return "";
+  const cards = [];
+
+  // 格局卡
+  const geju = en.geju || {};
+  const tougan = Array.isArray(geju.tougan) ? geju.tougan : [];
+  const gejuNotes = Array.isArray(geju.notes) ? geju.notes : [];
+  if (geju.primary || geju.basis || tougan.length || gejuNotes.length) {
+    cards.push(`<div class="enrich-card">
+      <h4>格局 ${geju.primary ? `<span class="tag tag-soft">${esc(geju.primary)}</span>` : ""}${geju.confidence ? `<span class="tag tag-soft">置信 ${esc(geju.confidence)}</span>` : ""}</h4>
+      ${geju.primary ? `<div class="enrich-kv"><span>主格</span><b>${esc(geju.primary)}</b></div>` : ""}
+      ${geju.basis ? `<div class="enrich-kv"><span>依据</span><b>${esc(geju.basis)}</b></div>` : ""}
+      ${tougan.length ? `<div class="enrich-kv"><span>透干</span><b class="chips">${tougan.map((t) => `<span class="chip chip-rel">${esc(t)}</span>`).join("")}</b></div>` : ""}
+      ${gejuNotes.length ? `<ul class="enrich-list">${gejuNotes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+    </div>`);
+  }
+
+  // 旺衰卡（综合分 + 四维得分）
+  const ws = en.wangshuai || {};
+  const bd = ws.breakdown || {};
+  const hasScore = ws.score !== null && ws.score !== undefined && ws.score !== "" && Number.isFinite(Number(ws.score));
+  const score = hasScore ? Number(ws.score) : 0;
+  const verdict = ws.verdict || (hasScore ? wangshuaiVerdictOf(score) : "");
+  const pct = hasScore ? Math.max(0, Math.min(100, ((score + 12) / 24) * 100)) : 50;
+  const wsCls = /旺/.test(verdict) ? "tag-wang" : /弱/.test(verdict) ? "tag-ruo" : "tag-mid";
+  const dims = [["得令", bd.deling], ["长生", bd.changsheng], ["得地", bd.dedi], ["得势", bd.deshi]];
+  if (verdict || hasScore || dims.some(([, v]) => v !== undefined && v !== null && v !== "")) {
+    cards.push(`<div class="enrich-card">
+      <h4>旺衰 ${verdict ? `<span class="tag ${wsCls}">${esc(verdict)}</span>` : ""}${ws.confidence ? `<span class="tag tag-soft">置信 ${esc(ws.confidence)}</span>` : ""}</h4>
+      <div class="enrich-kv"><span>综合分</span><b>${hasScore ? esc(fmtScore(score)) : "—"} <small>（约 −12 ～ +12）</small></b></div>
+      <div class="ws-meter" role="img" aria-label="旺衰综合分 ${esc(hasScore ? fmtScore(score) : "—")}，${esc(verdict || "未判定")}">
+        <div class="ws-meter-fill" style="width:${pct.toFixed(1)}%"></div>
+        <span class="ws-meter-mark" style="left:${pct.toFixed(1)}%"></span>
+      </div>
+      <div class="ws-scale" aria-hidden="true"><span>极弱</span><span>偏弱</span><span>中和</span><span>偏旺</span><span>极旺</span></div>
+      <div class="ws-dims">
+        ${dims.map(([k, v]) => `<div class="ws-dim"><span>${esc(k)}</span><b>${v === null || v === undefined || v === "" ? "—" : esc(fmtScore(v))}</b></div>`).join("")}
+      </div>
+    </div>`);
+  }
+
+  // 调候用神
+  const tiaohou = Array.isArray(en.tiaohou) ? en.tiaohou : [];
+  if (tiaohou.length) {
+    cards.push(`<div class="enrich-card">
+      <h4>调候用神</h4>
+      <div class="chips tiaohou-chips">${tiaohou.map((t) => {
+        const c = elClassOf(t);
+        return `<span class="chip chip-rel tiaohou-chip${c ? " el-" + c : ""}">${esc(t)}</span>`;
+      }).join("")}</div>
+      <p class="enrich-note">脚本按节气寒暖燥湿所列的调候天干，与格局用神分开看。</p>
+    </div>`);
+  }
+
+  // 五行旺相休囚死
+  const phases = en.wuxing_wangxiang || {};
+  if (Object.keys(phases).length) {
+    cards.push(`<div class="enrich-card">
+      <h4>五行旺相休囚死</h4>
+      <div class="wx-phase-row">${WX_ORDER.map((el) => {
+        const ph = phases[el];
+        if (!ph) return "";
+        const c = EL_CLASS[el] || "";
+        const pcls = WX_PHASE_CLASS[ph] || "";
+        return `<span class="wx-phase${pcls ? " phase-" + pcls : ""}"><b class="${c ? "el-" + c : ""}">${el}</b><small>${esc(ph)}</small></span>`;
+      }).join("")}</div>
+    </div>`);
+  }
+
+  // 五行统计（表层 vs 含藏干）
+  const st = en.wuxing_stats || {};
+  const surface = st.surface || {};
+  const withCg = st.with_canggan || {};
+  if (Object.keys(surface).length || Object.keys(withCg).length) {
+    const maxStat = Math.max(1, ...WX_ORDER.map((el) => Math.max(Number(surface[el] || 0), Number(withCg[el] || 0))));
+    const missing = Array.isArray(st.missing) ? st.missing : [];
+    const strongest = Array.isArray(st.strongest) ? st.strongest : [];
+    const groups = st.shishen_groups || {};
+    const groupChips = WX_ORDER.map((el) => {
+      const g = groups[el];
+      if (!g) return "";
+      const c = EL_CLASS[el] || "";
+      return `<span class="chip chip-rel"><b class="${c ? "el-" + c : ""}">${el}</b>${esc(g.group || "")}<small>${esc(fmtNum(g.count))}</small></span>`;
+    }).filter(Boolean).join("");
+    cards.push(`<div class="enrich-card enrich-wide">
+      <h4>五行统计 <span class="tag tag-soft">表层 / 含藏干</span></h4>
+      <div class="wx-dual">
+        ${WX_ORDER.map((el) => {
+          const s = Number(surface[el] || 0);
+          const w = Number(withCg[el] || 0);
+          const cls = EL_CLASS[el] || "";
+          const sp = Math.round((s / maxStat) * 100);
+          const wp = Math.round((w / maxStat) * 100);
+          return `<div class="wx-dual-row" data-tip="${esc(el)}：表层 ${esc(fmtNum(s))} / 含藏干 ${esc(fmtNum(w))}">
+            <span class="wx-name el-${cls}">${el}</span>
+            <div class="wx-dual-tracks">
+              <div class="wx-dual-track"><div class="wx-dual-fill fill-${cls}" style="width:${sp}%"></div></div>
+              <div class="wx-dual-track is-strong"><div class="wx-dual-fill fill-${cls}" style="width:${wp}%"></div></div>
+            </div>
+            <span class="wx-dual-val">${esc(fmtNum(s))} / ${esc(fmtNum(w))}</span>
+          </div>`;
+        }).join("")}
+      </div>
+      <div class="wx-dual-legend"><span><i></i>细条 = 表层（天干 + 地支本气）</span><span><i class="is-strong"></i>粗条 = 含藏干</span></div>
+      <div class="enrich-kv"><span>缺失</span><b>${missing.length ? esc(missing.join("、")) : "无"}</b></div>
+      <div class="enrich-kv"><span>最旺</span><b>${strongest.length ? esc(strongest.join("、")) : "—"}</b></div>
+      ${groupChips ? `<div class="enrich-kv"><span>十神分组</span><b class="chips">${groupChips}</b></div>` : ""}
+    </div>`);
+  }
+
+  // 天干 / 地支关系与整柱判定（gan_relations 可能为数组，也可能为单个对象，统一成数组）
+  const asList = (v) => (Array.isArray(v) ? v : (v && typeof v === "object" ? [v] : []));
+  const ganRels = asList(en.gan_relations);
+  const zhiRels = asList(en.zhi_relations);
+  const verdicts = asList(en.pillar_verdicts);
+  if (ganRels.length || zhiRels.length || verdicts.length) {
+    const ganChips = ganRels.map((r) => {
+      const chars = (r.gans || []).join("");
+      const where = (r.pillars || []).join("·");
+      return `<span class="chip chip-rel"><b>${esc(r.type || "关系")}</b>${esc(chars)}${where ? `<small>${esc(where)}</small>` : ""}</span>`;
+    }).join("");
+    const zhiChips = zhiRels.map((r) => {
+      const chars = (r.zhi || []).join("");
+      const where = (r.pillars || []).join("·");
+      const sub = [where, r.detail || ""].filter(Boolean).join(" · ");
+      const tip = r.detail ? ` data-tip="${esc(r.detail)}"` : "";
+      return `<span class="chip chip-rel"${tip}><b>${esc(r.type || "关系")}</b>${esc(chars)}${sub ? `<small>${esc(sub)}</small>` : ""}</span>`;
+    }).join("");
+    const verdictChips = verdicts.map((r) => {
+      const raw = String(r.pillar || "");
+      const label = /柱$/.test(raw) ? raw : `${raw}柱`;
+      return `<span class="chip chip-rel"><b>${esc(label)}</b>${esc(`${r.gan || ""}${r.zhi || ""}`)}<small>${esc(r.verdict || "")}</small></span>`;
+    }).join("");
+    cards.push(`<div class="enrich-card enrich-wide">
+      <h4>干支关系与整柱判定 <span class="tag tag-soft">原局</span></h4>
+      <div class="enrich-rel-row">
+        <div class="enrich-rel-label">天干关系</div>
+        <div class="chips">${ganChips || '<span class="empty-inline">未见天干合克</span>'}</div>
+      </div>
+      <div class="enrich-rel-row">
+        <div class="enrich-rel-label">地支关系 <small>含拱合 / 拱会 / 暗合</small></div>
+        <div class="chips">${zhiChips || '<span class="empty-inline">未见地支刑冲合害</span>'}</div>
+      </div>
+      <div class="enrich-rel-row">
+        <div class="enrich-rel-label">整柱判定</div>
+        <div class="chips">${verdictChips || '<span class="empty-inline">—</span>'}</div>
+      </div>
+    </div>`);
+  }
+
+  // 旺衰计分明细
+  const details = Array.isArray(bd.details) ? bd.details : [];
+  const detailsHtml = details.length
+    ? `<details class="fold enrich-details enrich-wide"><summary>旺衰计分明细（${details.length} 条）</summary><ul class="enrich-list">${details.map((d) => `<li>${esc(d)}</li>`).join("")}</ul></details>`
+    : "";
+
+  if (!cards.length && !detailsHtml) return "";
+  const disclaimer = en.disclaimer || "算法补层由脚本按通行口径补算，仅作理解盘面参考，不作吉凶断语。";
+  return `<div class="panel enrich-panel">
+    <div class="panel-title">算法补层 · 格局旺衰 <small>脚本补算 · 仅作参考</small></div>
+    <div class="enrich-grid">
+      ${cards.join("")}
+      ${detailsHtml}
+    </div>
+    <p class="enrich-note">${esc(disclaimer)}</p>
+  </div>`;
+}
+
+const PILLAR_SHORT = { year: "年", month: "月", day: "日", hour: "时" };
+
 function renderBaziCard(data) {
   const bz = data.bazi || {};
   const pillars = bz.pillars || {};
@@ -919,6 +1183,8 @@ function renderBaziCard(data) {
   const counts = wx.visible_counts || {};
   const values = WX_ORDER.map((el) => Number(counts[el] || 0));
   const maxCount = Math.max(1, ...values);
+  // 后端算法补层（可能缺失或 available:false，全部按可选处理）
+  const enrich = bz.enrich && bz.enrich.available !== false ? bz.enrich : null;
 
   // 四柱
   const pillarHtml = PILLAR_DEFS.map(([key, label]) => {
@@ -926,6 +1192,12 @@ function renderBaziCard(data) {
     const ganCls = elClassOf(p.gan);
     const zhiCls = elClassOf(p.zhi);
     const cg = String(p.canggan || "").split(/[、,，\s]+/).filter(Boolean);
+    const short = PILLAR_SHORT[key] || "";
+    const metaItems = enrich ? [
+      enrich.zizuo && enrich.zizuo[short] ? ["自坐", enrich.zizuo[short]] : null,
+      enrich.xingyun && enrich.xingyun[short] ? ["星运", enrich.xingyun[short]] : null,
+      enrich.nayin && enrich.nayin[short] ? ["纳音", enrich.nayin[short]] : null,
+    ].filter(Boolean) : [];
     return `<div class="pillar${key === "day" ? " is-day" : ""}">
       <div class="pillar-label">${esc(label)}</div>
       <div class="pillar-shishen">${esc(p.shishen || "—")}</div>
@@ -935,6 +1207,7 @@ function renderBaziCard(data) {
         const c = elClassOf(t);
         return `<span class="cg ${c ? "bg-" + c + " el-" + c : ""}">${esc(t)}</span>`;
       }).join("")}</div>
+      ${metaItems.length ? `<div class="pillar-meta">${metaItems.map(([k, v]) => `<span>${esc(k)} ${esc(v)}</span>`).join("")}</div>` : ""}
     </div>`;
   }).join("");
 
@@ -1017,12 +1290,19 @@ function renderBaziCard(data) {
 
   return `<section class="card">
     <div class="sec-head">
-      <h3 class="sec-title">四柱八字</h3>
-      <span class="sec-sub">${esc(bz.system || "")}</span>
+      <div class="sec-head-left">
+        <h3 class="sec-title">四柱八字</h3>
+        <span class="sec-sub">${esc(bz.system || "")}</span>
+      </div>
+      <div class="action-bar">
+        <button type="button" class="btn btn-sm" data-action="poster-local" data-type="bazi">八字命盘海报</button>
+      </div>
     </div>
     <div class="pillars">${pillarHtml}</div>
     ${dmItems.length ? `<div class="dm-strip">${dmItems.join("")}</div>` : ""}
     ${dm.note ? `<p class="note-line">${esc(dm.note)}</p>` : ""}
+
+    ${renderEnrichPanel(bz)}
 
     <div class="sub-grid">
       <div class="panel">
@@ -1146,8 +1426,13 @@ function renderZiweiCard(data) {
 
   return `<section class="card">
     <div class="sec-head">
-      <h3 class="sec-title">紫微斗数</h3>
-      <span class="sec-sub">${esc(zw.system || "")}</span>
+      <div class="sec-head-left">
+        <h3 class="sec-title">紫微斗数</h3>
+        <span class="sec-sub">${esc(zw.system || "")}</span>
+      </div>
+      <div class="action-bar">
+        <button type="button" class="btn btn-sm" data-action="poster-local" data-type="ziwei">紫微命盘海报</button>
+      </div>
     </div>
     <div class="zw-toolbar">
       <div class="zw-toolbar-left">
@@ -1453,6 +1738,212 @@ function renderPatterns(zw) {
     ${(pt.evidence || []).length ? `<ul class="pattern-ev">${pt.evidence.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}
     ${pt.note ? `<p class="pattern-note">${esc(pt.note)}</p>` : ""}
   </div>`).join("")}</div>`;
+}
+
+// ---------------------------------------------------------------------------
+// 渲染：综合印证 · 盘面速览（只并列两侧脚本事实，不写断语）
+// ---------------------------------------------------------------------------
+
+function baziShishenLabels(bz) {
+  const pillars = bz.pillars || {};
+  const out = [];
+  PILLAR_DEFS.forEach(([key, label]) => {
+    const p = pillars[key] || {};
+    const s = String(p.shishen || "").trim();
+    if (s && s !== "日主") out.push({ label: s, where: label });
+  });
+  return out;
+}
+
+/** 从 enrich.wuxing_stats.shishen_groups 里按组名正则取命中元素（无 enrich 时回退到四柱天干十神） */
+function shishenGroupHits(bz, re) {
+  const en = bz.enrich && bz.enrich.available !== false ? bz.enrich : null;
+  const groups = (en && en.wuxing_stats && en.wuxing_stats.shishen_groups) || {};
+  const hits = WX_ORDER.map((el) => {
+    const g = groups[el];
+    if (!g) return null;
+    const group = String(g.group || "");
+    const count = Number(g.count || 0);
+    return group && re.test(group) ? { el, group, count } : null;
+  }).filter((x) => x && x.count > 0);
+  if (hits.length) return hits.map((x) => `${x.el}·${x.group}${fmtNum(x.count)}`);
+  return baziShishenLabels(bz).filter((x) => re.test(x.label)).map((x) => `${x.where} ${x.label}`);
+}
+
+function ziweiPalaceOf(zw, name) {
+  const palaces = zw.palaces || [];
+  return palaces.find((p) => String(p.name || "").includes(name)) || null;
+}
+
+function ziweiPalaceFact(zw, name) {
+  const p = ziweiPalaceOf(zw, name);
+  if (!p) return [];
+  const stars = p.stars || [];
+  const mains = stars.filter((s) => s.kind === "main").map((s) => s.name);
+  const hua = stars.filter((s) => s.sihua).map((s) => `${s.name}化${s.sihua}`);
+  const out = [`${p.name || name + "宫"} ${mains.length ? mains.join("、") : "空宫"}`];
+  if (hua.length) out.push(`生年${hua.join("、")}`);
+  return out;
+}
+
+function ziweiSihuaTarget(zw, h) {
+  const star = (zw.sihua_table || {})[h];
+  if (!star) return "";
+  for (const p of zw.palaces || []) {
+    if ((p.stars || []).some((s) => s.name === star)) return `${h} ${star}→${p.name}`;
+  }
+  return `${h} ${star}`;
+}
+
+function zongheChips(items) {
+  const list = (items || []).filter((s) => s && String(s).trim());
+  if (!list.length) return '<span class="empty-inline">—</span>';
+  return `<div class="chips">${list.map((s) => `<span class="chip chip-rel">${esc(s)}</span>`).join("")}</div>`;
+}
+
+function renderZongheCard(data) {
+  const bz = data.bazi || {};
+  const zw = data.ziwei || {};
+  const dm = bz.day_master || {};
+  const input = bz.input || {};
+  const pillars = bz.pillars || {};
+  const en = bz.enrich && bz.enrich.available !== false ? bz.enrich : null;
+  const enStats = (en && en.wuxing_stats) || {};
+  const vis = (bz.wuxing && bz.wuxing.visible_counts) || {};
+
+  // 当前大运
+  const timeline = (bz.dayun && bz.dayun.timeline) || [];
+  const curDn = timeline.find((t) => t.is_current) || (bz.dayun && bz.dayun.current_approx) || {};
+
+  // 最旺 / 缺失五行：优先 enrich.wuxing_stats，缺失时退回脚本的 visible_counts
+  const missing = Array.isArray(enStats.missing)
+    ? enStats.missing
+    : WX_ORDER.filter((el) => Number(vis[el] || 0) === 0);
+  let strongest = Array.isArray(enStats.strongest) ? enStats.strongest : [];
+  if (!strongest.length) {
+    const max = Math.max(0, ...WX_ORDER.map((el) => Number(vis[el] || 0)));
+    strongest = max > 0 ? WX_ORDER.filter((el) => Number(vis[el] || 0) === max) : [];
+  }
+
+  // 八字侧轴
+  const gejuText = (en && en.geju && en.geju.primary) || "—";
+  const ws = (en && en.wangshuai) || {};
+  const wsScore = ws.score !== null && ws.score !== undefined && ws.score !== "" && Number.isFinite(Number(ws.score))
+    ? fmtScore(ws.score)
+    : "";
+  const wsText = ws.verdict ? `${ws.verdict}${wsScore ? `（${wsScore}）` : ""}` : "—";
+  const tiaohouText = (en && Array.isArray(en.tiaohou) && en.tiaohou.length) ? en.tiaohou.join("、") : "—";
+  const baziRows = [
+    ["日主", `${dm.gan || "—"}${dm.element || ""}${dm.yin_yang ? `（${dm.yin_yang}${dm.element || ""}）` : ""}`],
+    ["格局", gejuText],
+    ["旺衰", wsText],
+    ["调候", tiaohouText],
+    ["最旺 / 缺失五行", `${strongest.length ? strongest.join("、") : "—"} / ${missing.length ? missing.join("、") : "无"}`],
+    ["当前大运", curDn.ganzhi ? `${curDn.ganzhi}${curDn.ages ? `（${curDn.ages}）` : ""}` : "—"],
+  ];
+
+  // 紫微侧轴
+  const mg = zw.ming_gong || {};
+  const sg = zw.shen_gong || {};
+  const ju = zw.wuxing_ju || {};
+  const zwCur = zw.current || {};
+  const dx = zwCur.current_daxian || {};
+  const dxRange = Array.isArray(dx.range) ? dx.range : [];
+  const mingPalace = (zw.palaces || []).find((p) => p.is_ming) || ziweiPalaceOf(zw, "命");
+  const mingMains = mingPalace
+    ? (mingPalace.stars || []).filter((s) => s.kind === "main").map((s) => s.name)
+    : [];
+  const table = zw.sihua_table || {};
+  const sihuaText = SIHUA_ORDER.map((h) => `${h} ${table[h] || "—"}`).join(" · ");
+  const zwRows = [
+    ["命宫", `${mg.branch || "—"}宫${mg.ganzhi ? ` ${mg.ganzhi}` : ""} · 主星 ${mingMains.length ? mingMains.join("、") : (mingPalace ? "空宫" : "—")}`],
+    ["身宫", sg.palace ? `${sg.palace}${sg.ganzhi ? `（${sg.ganzhi}）` : ""}` : (sg.ganzhi || "—")],
+    ["生年四化", sihuaText],
+    ["当前大限", dx.palace ? `${dx.palace}${dx.ganzhi ? `（${dx.ganzhi}）` : ""}${dxRange.length ? ` · ${dxRange[0]}–${dxRange[1]} 岁` : ""}` : "—"],
+    ["五行局", ju.name || "—"],
+  ];
+
+  // 六维对照：只列两侧盘面依据
+  const sex = String(input.sex || "");
+  const dayP = pillars.day || {};
+  const hourP = pillars.hour || {};
+  const gzOf = (p) => `${p.gan || ""}${p.zhi || ""}`;
+
+  const baziCareer = [];
+  if (pillars.month && pillars.month.shishen && pillars.month.shishen !== "日主") baziCareer.push(`月柱 ${pillars.month.shishen}`);
+  shishenGroupHits(bz, /官|杀|煞|印/).slice(0, 4).forEach((s) => baziCareer.push(s));
+
+  const baziWealth = shishenGroupHits(bz, /财/).slice(0, 4);
+
+  const baziLove = [];
+  if (dayP.zhi) baziLove.push(`日支 ${dayP.zhi}${dayP.canggan ? `（藏 ${dayP.canggan}）` : ""}`);
+  shishenGroupHits(bz, sex === "女" ? /官|杀|煞/ : /财/).slice(0, 3).forEach((s) => baziLove.push(s));
+
+  const baziChild = [];
+  if (hourP.gan || hourP.zhi) baziChild.push(`时柱 ${gzOf(hourP)}${hourP.shishen ? ` · ${hourP.shishen}` : ""}`);
+  shishenGroupHits(bz, sex === "女" ? /官|杀|煞/ : /食|伤/).slice(0, 3).forEach((s) => baziChild.push(s));
+
+  const baziKin = [];
+  if (pillars.year && pillars.year.shishen && pillars.year.shishen !== "日主") baziKin.push(`年柱 ${pillars.year.shishen}`);
+  if (pillars.month && pillars.month.shishen && pillars.month.shishen !== "日主") baziKin.push(`月柱 ${pillars.month.shishen}`);
+  shishenGroupHits(bz, /印|比|劫/).slice(0, 3).forEach((s) => baziKin.push(s));
+
+  const baziHealth = [];
+  if (missing.length) baziHealth.push(`五行缺失 ${missing.join("、")}`);
+  if (strongest.length) baziHealth.push(`最旺 ${strongest.join("、")}`);
+  if (en && en.wuxing_wangxiang && Object.keys(en.wuxing_wangxiang).length) {
+    baziHealth.push(`旺相休囚死 ${WX_ORDER.map((el) => `${el}${en.wuxing_wangxiang[el] || "—"}`).join(" ")}`);
+  }
+
+  const wealthSihua = ziweiSihuaTarget(zw, "禄");
+  const dims = [
+    ["事业", baziCareer, ziweiPalaceFact(zw, "官禄")],
+    ["财运", baziWealth, [...ziweiPalaceFact(zw, "财帛"), wealthSihua]],
+    ["婚恋", baziLove, ziweiPalaceFact(zw, "夫妻")],
+    ["子女", baziChild, ziweiPalaceFact(zw, "子女")],
+    ["六亲", baziKin, [...ziweiPalaceFact(zw, "父母"), ...ziweiPalaceFact(zw, "兄弟")]],
+    ["健康", baziHealth, ziweiPalaceFact(zw, "疾厄")],
+  ];
+
+  return `<section class="card zonghe-card">
+    <div class="sec-head">
+      <div class="sec-head-left">
+        <h3 class="sec-title">综合印证 · 盘面速览</h3>
+        <span class="sec-sub">八字侧与紫微侧脚本事实并列 · 不作断语</span>
+      </div>
+    </div>
+
+    <div class="zonghe-grid">
+      <section class="zonghe-axis" aria-label="八字侧盘面事实">
+        <div class="zonghe-axis-label"><span class="axis-seal" aria-hidden="true">八</span>八字侧<small>四柱盘面事实</small></div>
+        ${baziRows.map(([k, v]) => `<div class="enrich-kv"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}
+      </section>
+      <section class="zonghe-axis" aria-label="紫微侧盘面事实">
+        <div class="zonghe-axis-label"><span class="axis-seal" aria-hidden="true">紫</span>紫微侧<small>十二宫盘面事实</small></div>
+        ${zwRows.map(([k, v]) => `<div class="enrich-kv"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}
+      </section>
+    </div>
+
+    <div class="zonghe-table-wrap">
+      <table class="zonghe-table">
+        <thead><tr><th scope="col">维度</th><th scope="col">八字盘面依据</th><th scope="col">紫微盘面依据</th></tr></thead>
+        <tbody>
+          ${dims.map(([dim, bList, zList]) => `<tr>
+            <th scope="row">${esc(dim)}</th>
+            <td>${zongheChips(bList)}</td>
+            <td>${zongheChips(zList)}</td>
+          </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="zonghe-actions">
+      <div class="action-bar">
+        <button type="button" class="btn btn-sm btn-primary" data-action="poster-local" data-type="zonghe">综合印证海报</button>
+      </div>
+      <p class="mini-hint">AI「综合印证」解读与「综合印证海报（JSON）」在下方 AI 卡片中生成；本卡片只并列脚本盘面事实，不写吉凶断语。</p>
+    </div>
+  </section>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -2163,8 +2654,24 @@ async function handleChartAction(action, btn) {
     return;
   }
 
+  if (action === "result-tab") {
+    const value = btn && btn.dataset ? btn.dataset.value : "";
+    if (!RESULT_TABS.some((t) => t.id === value)) return;
+    if (state.resultTab === value) return;
+    state.resultTab = value;
+    renderChart();
+    const tabsEl = $("#chartResult .result-tabs");
+    if (tabsEl && typeof tabsEl.scrollIntoView === "function") {
+      tabsEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    return;
+  }
+
   // 以下完整盘面操作只在全局模式开放（按钮本身也只在全局模式渲染）
-  if (action === "chart-copy-json" || action === "chart-download-json" || action === "chart-factsheet") {
+  if (
+    action === "chart-copy-json" || action === "chart-download-json" || action === "chart-factsheet"
+    || action === "chart-tree" || action === "poster-local"
+  ) {
     if (getMode() !== "global") {
       toast("完整盘面与导出只在全局模式开放；请点右上角切换并输入密码", { error: true, ms: 3200 });
       return;
@@ -2206,6 +2713,49 @@ async function handleChartAction(action, btn) {
       btn.disabled = false;
       btn.textContent = old;
     }
+    return;
+  }
+
+  if (action === "chart-tree") {
+    if (!state.payload) return;
+    const old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "生成中…";
+    try {
+      const res = await postJSON("/api/tree", state.payload);
+      const text = res && res.text ? String(res.text) : "";
+      if (!text) throw new Error("服务端未返回文本盘内容");
+      openModal({ title: "文墨天机风格 · 文本盘", html: `<pre>${esc(text)}</pre>`, copy: text });
+    } catch (err) {
+      toast(err.message || "生成文本盘失败", { error: true });
+    } finally {
+      btn.disabled = false;
+      btn.textContent = old;
+    }
+    return;
+  }
+
+  if (action === "poster-local") {
+    if (!state.payload) return;
+    const type = btn && btn.dataset ? btn.dataset.type : "";
+    if (!["bazi", "ziwei", "zonghe"].includes(type)) return;
+    const old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "生成海报…";
+    try {
+      const res = await postJSON("/api/poster", { ...state.payload, type });
+      const html = res && res.html ? String(res.html) : "";
+      if (!html) throw new Error("服务端未返回海报 HTML");
+      const label = type === "bazi" ? "八字命盘" : type === "ziwei" ? "紫微斗数" : "综合印证";
+      const filename = (res && res.filename) || `sanming-poster-${type}.html`;
+      showPosterModal({ title: `${label}海报预览`, html, filename });
+    } catch (err) {
+      toast(err.message || "生成海报失败", { error: true });
+    } finally {
+      btn.disabled = false;
+      btn.textContent = old;
+    }
+    return;
   }
 }
 

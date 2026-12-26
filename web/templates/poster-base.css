@@ -1,0 +1,155 @@
+/* 三命合参 · 海报基础样式（水墨宣纸风，本地无外链字体/图片） */
+:root {
+  --paper: #f5f1e8;
+  --paper-deep: #ebe5d5;
+  --paper-card: #faf6ec;
+  --ink: #2b2825;
+  --ink-soft: #6b6660;
+  --ink-faint: #a8a298;
+  --vermillion: #c1432f;
+  --vermillion-deep: #8e2f20;
+  --azure: #2e6da4;
+  --jade: #4a7c4e;
+  --obsidian: #1a1a1a;
+  --line: #8b8378;
+  --line-soft: #c4bdb0;
+  --line-faint: #e0d9c8;
+  --warn: #c97c3a;
+  --warn-bg: #faf1e2;
+  --wood: #4a7c4e;
+  --fire: #c1432f;
+  --earth: #8a6f4d;
+  --metal: #9c8757;
+  --water: #2e6da4;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  font-size: 13px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+body {
+  background-image:
+    radial-gradient(circle at 15% 20%, rgba(180, 160, 130, 0.07), transparent 48%),
+    radial-gradient(circle at 85% 80%, rgba(180, 160, 130, 0.05), transparent 52%);
+  min-height: 100vh;
+  padding: 26px 18px;
+}
+.num, .mono { font-family: "JetBrains Mono", "IBM Plex Mono", "SFMono-Regular", Consolas, "Courier New", monospace; }
+.poster {
+  max-width: 1080px;
+  margin: 0 auto;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow:
+    0 0 0 1px var(--paper),
+    0 0 0 8px var(--paper-deep),
+    0 0 0 9px var(--line-soft),
+    0 10px 34px rgba(0, 0, 0, 0.09);
+  padding: 34px 38px 28px;
+  position: relative;
+}
+.poster::after {
+  content: "";
+  position: absolute; inset: 12px;
+  border: 1px solid rgba(139, 131, 120, 0.22);
+  pointer-events: none;
+}
+/* 页眉 */
+.hdr {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 16px;
+  align-items: start;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line-soft);
+  margin-bottom: 20px;
+  position: relative;
+  z-index: 1;
+}
+.seal {
+  width: 46px; height: 46px;
+  border: 1.6px solid var(--vermillion);
+  color: var(--vermillion);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 15px; letter-spacing: 1px; line-height: 1.1;
+  transform: rotate(-3deg);
+  background: rgba(193, 67, 47, 0.04);
+  text-align: center;
+}
+.seal.two { writing-mode: vertical-rl; font-size: 13px; letter-spacing: 3px; }
+.hdr-title h1 {
+  font-size: 32px; margin: 0 0 6px;
+  letter-spacing: 6px; font-weight: normal;
+}
+.hdr-sub { font-size: 12.5px; color: var(--ink-soft); letter-spacing: 0.6px; }
+.hdr-right { text-align: right; font-size: 11px; color: var(--ink-soft); line-height: 1.9; }
+.hdr-right .brand { color: var(--vermillion); letter-spacing: 1px; }
+.hdr-right .stamp {
+  display: inline-block; margin-top: 4px; padding: 1px 8px;
+  border: 1px solid var(--line-soft); color: var(--ink-faint); font-size: 10px; letter-spacing: 2px;
+}
+/* 区块 */
+.sec { margin-bottom: 20px; }
+.sec-title {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 14px; font-weight: bold; letter-spacing: 2px;
+  margin: 0 0 10px; color: var(--ink);
+}
+.sec-title::before {
+  content: ""; width: 3px; height: 14px; background: var(--vermillion); display: inline-block;
+}
+.sec-title .hint { font-weight: normal; font-size: 11px; color: var(--ink-faint); letter-spacing: 0.5px; margin-left: 4px; }
+.card {
+  background: var(--paper-card);
+  border: 1px solid var(--line-soft);
+  padding: 12px 14px;
+}
+.muted { color: var(--ink-soft); }
+.faint { color: var(--ink-faint); }
+.tag {
+  display: inline-block; padding: 0 6px; margin: 2px 3px 2px 0;
+  border: 1px solid var(--line-soft); font-size: 11px; line-height: 1.7;
+  background: rgba(255, 255, 255, 0.45); white-space: nowrap;
+}
+.tag.v { border-color: var(--vermillion); color: var(--vermillion); }
+.tag.a { border-color: var(--azure); color: var(--azure); }
+.tag.j { border-color: var(--jade); color: var(--jade); }
+.tag.k { border-color: var(--line); color: var(--ink-soft); }
+.badge {
+  display: inline-block; padding: 1px 8px; font-size: 11px; border-radius: 2px;
+  border: 1px solid currentColor; letter-spacing: 1px; white-space: nowrap;
+}
+.badge.hi { color: var(--jade); }
+.badge.mid { color: var(--warn); }
+.badge.lo { color: var(--vermillion); }
+.badge.neutral { color: var(--ink-soft); }
+/* 五行着色 */
+.wx-wood { color: var(--wood); }
+.wx-fire { color: var(--fire); }
+.wx-earth { color: var(--earth); }
+.wx-metal { color: var(--metal); }
+.wx-water { color: var(--water); }
+.bg-wood { background: var(--wood); }
+.bg-fire { background: var(--fire); }
+.bg-earth { background: var(--earth); }
+.bg-metal { background: var(--metal); }
+.bg-water { background: var(--water); }
+/* 页脚 */
+.foot {
+  margin-top: 22px; padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 10.5px; color: var(--ink-faint); line-height: 1.8; letter-spacing: 0.4px;
+}
+.foot .disc { color: var(--ink-soft); }
+.foot .row { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
+@media print {
+  body { padding: 0; background: #fff; }
+  body { background-image: none; }
+  .poster { box-shadow: none; border: none; max-width: none; padding: 16px 18px; }
+  .poster::after { display: none; }
+}

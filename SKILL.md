@@ -3,7 +3,8 @@ name: sanming-hecan
 description: >
   三命合参：融合四柱八字、紫微斗数、梅花易数与六爻纳甲的综合排盘与严谨解读。
   用于用户询问八字、四柱、紫微斗数、命盘、梅花易数、算卦、六爻、占卜、大运、流年、
-  事业/财运/婚姻/学业/健康倾向、具体问事吉凶与应期，或要求多体系“合参”时。
+  事业/财运/婚姻/学业/健康倾向、具体问事吉凶与应期，或要求多体系“合参”时；
+  也用于八字独立、紫微独立、综合印证、水墨海报与文墨天机风格树状文本等按体系分开解读的请求。
   开局先询问“开发者模式还是询问者模式”。开发者模式给全局证据（盘面字段、古籍原文、合参矩阵与复现口径）；询问者模式用严格零 Markdown 纯文字白话逐步互动，先初判再向询问者提问校准现实信息并据回答修正判断，最后给出可转发结论；支持同盘无缝互转。
   要求不迎合、不恐吓、不编造古籍；先运行脚本排盘，再在内部完成严谨取证并按模式输出。
   不用于医疗诊断、法律意见、投资/赌博决策或替代现实专业判断。
@@ -104,9 +105,15 @@ python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --now 20
 python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --now 2026-12-21 --mode querent
 # 需要机器可读/后续合参时：
 python scripts/sanming.py all ... --format json --out /tmp/chart.json
+# 文墨天机风格树状文本（融合自 bazi-ziwei-skills dump-text；--format markdown|json|text，默认 markdown）：
+python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --now 2026-12-21 --format text
 ```
 
-常用选项：`--mode auto|developer|querent`（CLI 输出标记：auto 仅供脚本/自动化，对话层仍须开局先问模式；developer 全局证据版，querent 纯文字逐步校准版；别名 `dev`/`full`、`plain`/`user`）；`--deceased-year YYYY`（已故者流年只推到该年）；`--ziwei-year lichun`（紫微改用立春分年，默认 `lunar` 农历新年）；`--leap-rule same`（紫微闰月通作本月，默认 `fix` 前十五作本月、十六起作下月）；`--longitude 116.4 --true-solar`；`--dst-policy auto|standard|clock`（默认 auto 自动减 1 小时，旧 `--dst-clock` 仍兼容）；`--sihua-variant standard|geng-tong-ke`（紫微庚干四化异说）。
+常用选项：`--mode auto|developer|querent`（CLI 输出标记：auto 仅供脚本/自动化，对话层仍须开局先问模式；developer 全局证据版，querent 纯文字逐步校准版；别名 `dev`/`full`、`plain`/`user`）；`--format markdown|json|text`（markdown=事实单，默认；json=结构化对象；text=文墨天机风格树状文本）；`--deceased-year YYYY`（已故者流年只推到该年）；`--ziwei-year lichun`（紫微改用立春分年，默认 `lunar` 农历新年）；`--leap-rule same`（紫微闰月通作本月，默认 `fix` 前十五作本月、十六起作下月）；`--longitude 116.4 --true-solar`；`--dst-policy auto|standard|clock`（默认 auto 自动减 1 小时，旧 `--dst-clock` 仍兼容）；`--sihua-variant standard|geng-tong-ke`（紫微庚干四化异说）。
+
+`--format text` 输出**文墨天机风格树状文本**（融合自 bazi-ziwei-skills 的 `dump-text`）：紫微斗数命盘（基本信息 / 生年四化 / 命盘十二宫 / 当前运限 / 结构提示）与八字命盘（四柱 / 大运 / 分析流年 / 算法补层 / 口径与警告），末尾备注注明「enrichBazi 移植」。
+
+JSON 的 `bazi.enrich` 与 Markdown 事实单中的【算法补层 · 参考信号】是**算法补层**（融合自 bazi-ziwei-skills 的 `enrichBazi`，实现见 `scripts/lib/bazi_enrich.py`）：格局（primary / basis / confidence / notes）、旺衰（score / verdict / confidence / breakdown 得令·长生·得地·得势）、调候用神（tiaohou）、月令五行旺相休囚死（wuxing_wangxiang）、五行统计（wuxing_stats：明现 / 含藏干 / 缺失 / 最旺 / 十神归类）、天干关系（gan_relations）、地支关系（zhi_relations：六冲 / 六合 / 三合 / 三会 / 六害 / 相刑 / 自刑 / 拱合 / 拱会 / 暗合）、整柱判定（pillar_verdicts：盖头 / 截脚 / 天地同气…）、自坐（zizuo）/ 星运（xingyun）/ 纳音（nayin）及 disclaimer。它属**参考信号**层：边界情况（旺衰临界、格局模糊、缺时辰）置信度会标低，**与排盘事实（干支、十神）冲突时以事实为准**，不代替命理师综合判断。
 
 单项排盘：`python scripts/sanming.py bazi ...`、`python scripts/sanming.py ziwei ...`。
 
@@ -147,6 +154,35 @@ python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --now 20
 
 注意：`all` 里只有**显式给出**起卦参数才会起卦；不会自动替用户起卦。若用户同时问命与事，通常：命盘照排；问事另起一卦，且优先只用一个问事体系（梅花或六爻），除非用户要求并说明了两次起卦依据，不要同一问题既摇铜钱又时间起卦来“双保险”。
 
+### 3.5 三模式决策门：八字独立 / 紫微独立 / 综合印证（融合 bazi-ziwei-skills）
+
+先看用户要哪套体系，再决定解读路径。**八字与紫微必须分开解读、分开成文，再在综合印证里对账；禁止把两套体系搅在同一段里混说。**
+
+- **只要八字** → **八字独立解读**：子平派单体系；围绕六大维度（事业 / 财运 / 婚恋 / 子女 / 六亲 / 健康）展开；输出结构为 `0 前置声明 / 1 命盘技法解读 / 2 命盘事项解读（六大维度）/ 3 大运流年走势 / 4 核心建议与风险规避 / 5 互动 / 6 免责声明`；**不得混入紫微断语**（确需提及时一句带过并说明属另行解读）。
+- **只要紫微** → **紫微独立解读**：三合派为主干（星曜组合 + 三方四正 + 十二宫互照），钦天四化为常用，飞星派作补充，河洛慎用；按 **A→D 四层**推进（A 命格核心结构 / B 大限走向 / C 宫位深化 / D 流年密度分层：🔴 重大节点逐年深入、🟡 一般流年一句话点主题、⚪ 平稳流年合并跳过）；输出结构为 `0 命格主轴速览 … 6 免责声明`；不混入八字断语。
+- **两者都要 / 明确要综合** → **综合印证**：本职**不是再算一遍**，而是先分别取得八字独立报告与紫微独立报告（或直接从事实单分别提炼八字主轴与紫微主轴），再做交叉对账；用 **🟢 印证 / 🟡 部分冲突 / 🔴 矛盾 / ⚪ 各自独立** 标注；按四类冲突规则判定（① 时间窗冲突 ② 方向冲突 ③ 力度冲突 ④ 完全对立，不和稀泥）；结尾给置信度自评；输出结构为 `0 两盘主轴速览 … 7 免责声明`。
+- **需要海报** → 在综合印证基础上输出固定结构的 **poster JSON**（只输出 JSON，不加 Markdown 代码块围栏与解释）：strengths 3 / weaknesses 3 / conflicts 3 / dim 6（career 事业、wealth 财运、marriage 婚恋、children 子女、family 六亲、health 健康）/ nodes 5 / risks 3 / leverage 2 / advice 4；`verdict_class` ∈ `verdict-yes | verdict-partial | verdict-no`，`impact_class` ∈ `low | mid | high`，置信度自评 4 组 level + score。
+
+**网页版（`web/`）对应**：排盘结果分 **八字命盘 / 紫微斗数 / 综合印证** 三个结果页签，各自提供独立 AI 解读（八字页签用 `bazi`，紫微页签用 `ziwei`，综合印证页签用 `zonghe` / `poster` / `global` / `character`）；另有**本地单文件海报**（八字 / 紫微 / 综合印证本地事实版）与 **AI 印证海报**（`poster` JSON 自动套版），以及「文本盘（树状）」查看。详见 `web/README.md`。
+
+### 3.6 AI 解读与 API Key 复用（网页版 + 命令行，任意 harness 通用）
+
+本包自带两条「让 AI 单独写一份解读」的通道，提示词与取证口径完全一致：
+
+- **网页版**：`python web/server.py`（默认 `http://127.0.0.1:8765`，仅本机回环）→ 结果页签「八字命盘 / 紫微斗数 / 综合印证」各有 AI 解读卡片（`bazi` / `ziwei` / `zonghe` / `poster` / `global` / `character`）。
+- **命令行**：`python web/ai_cli.py --kind bazi|ziwei|zonghe|poster|global|character --solar 1990-05-15 --hour 12:00 --sex 男 --now 2026-12-21 [--out 文件] [--poster-out 海报.html]`；`--status` 看 Key 来源、`--test` 连通性测试、`--prompt-only` 只出提示词包（不出网、不需要 Key）。
+
+**API Key 解析顺序（两处一致，实现见 `web/ai.py`）**：
+
+1. 页面/请求体 `apiKey` 或命令行 `--api-key`（优先级最高）；
+2. 环境变量 `SANMING_AI_API_KEY`（配套 `SANMING_AI_PROVIDER / BASE_URL / MODEL / MAX_TOKENS / TIMEOUT`）；
+3. **自动复用当前 harness 已有的 API Key 环境变量**：`ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`（尊重 `ANTHROPIC_BASE_URL` / `ANTHROPIC_MODEL`）、`OPENAI_API_KEY`（尊重 `OPENAI_BASE_URL` / `OPENAI_MODEL`）、`DEEPSEEK_API_KEY`、`MOONSHOT_API_KEY`、`ZHIPUAI_API_KEY` / `ZHIPU_API_KEY`、`DASHSCOPE_API_KEY`、`OPENROUTER_API_KEY`、`SILICONFLOW_API_KEY`、`GROQ_API_KEY`、`MISTRAL_API_KEY`、`XAI_API_KEY`、`GEMINI_API_KEY` / `GOOGLE_API_KEY`——取第一个非空项，配它所属服务的地址与默认模型；
+4. 都没有 → 报错并请用户自己提供 Key（页面「接口设置」/ `--api-key` / `SANMING_AI_API_KEY`），或改用「提示词包」（`--prompt-only` / 页面「提示词包」按钮）交给宿主 AI 本体，不额外花 Key。
+
+**安全底线**：自动检测到的 Key 只发往它所属服务的主机或本机回环地址（本地网关/代理）；用户显式换了别的 provider / Base URL 时绝不携带，只报「检测到环境变量 X，但与当前接口地址不匹配，未自动使用」；Key 不写盘、不写日志、不回显；`--api-key` 会进进程命令行，能设环境变量时优先环境变量；`GET /api/ai/status` 只暴露 `hasKey / keySource / keyLabel` 等非敏感字段。
+
+**宿主 AI 本身就是解读模型时**（Claude Code、Cherry Studio、DeepSeek Harness 等）：直接按第 4 节流程由宿主模型输出即可，不需要任何额外 Key；上面的 web/CLI 通道用于「让另一个模型单独出一份」「要本地海报 / 印证海报 JSON」或自动化批处理。
+
 ## 4. 解读流程（每次必须按顺序，两种模式共用前四步）
 
 ### 第零步：确认模式与开局询问
@@ -184,6 +220,8 @@ python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --now 20
 ### 第三步：合参（不是折中，也不是拼盘）
 
 读 `references/cross-system.md`，按“议题”列矩阵：各体系分别指向什么？是共识、分歧，还是只有一个体系有信号？出生盘是“长期底色”，问事卦是“当下此事”；特定问事以卦为主、命盘为辅，命盘不能推翻卦象，卦象也不能改写命盘。两体系不利就如实说；一吉一凶要解释条件与时间尺度，禁止“综合起来一定好/坏”。
+
+- 若用户要的是「综合印证」：必须以两份独立报告为依据（八字独立报告、紫微独立报告；若未提供报告，则从事实单分别提炼八字主轴与紫微主轴），**每一条印证结论都要同时引用八字侧与紫微侧依据**，按 🟢/🟡/🔴/⚪ 标注并依四类冲突规则处理冲突；需要海报时另按 §3.5 输出固定结构 poster JSON。不得跳过独立解读、把两套体系混在同一段里凭感觉拼结论。
 
 ### 第四步：形成“可被反驳”的结论，再按模式渲染输出
 
@@ -239,10 +277,15 @@ python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --now 20
 sanming-hecan/
 ├── SKILL.md                              # 本文件：入口、双模式路由、流程与检查清单
 ├── scripts/
-│   ├── sanming.py                        # 统一 CLI（all/bazi/ziwei/meihua/liuyao；支持 --mode）
-│   └── lib/                              # bazi_core/bazi_view/calendar_core/ziwei_core/meihua_core/liuyao_core
+│   ├── sanming.py                        # 统一 CLI（all/bazi/ziwei/meihua/liuyao；支持 --mode / --format markdown|json|text）
+│   └── lib/
+│       ├── bazi_core.py · bazi_view.py   # 八字排盘内核 / 八字事实层
+│       ├── bazi_enrich.py                # 算法补层（enrichBazi 移植：格局/旺衰/调候/五行统计/干支关系/整柱等）
+│       ├── calendar_core.py · ziwei_core.py · meihua_core.py · liuyao_core.py
+│       └── tree_text.py                  # 文墨天机风格树状文本（--format text，dump-text 移植）
 ├── references/
 │   ├── interpretation-protocol.md        # 双模式模板、术语白话转译、反迎合、证据分级、冲突处理
+│   ├── output-schema.md                  # 海报与报告版式设计参考（导入自 bazi-ziwei-skills OUTPUT-SCHEMA v2.0）
 │   ├── bazi.md · ziwei.md · meihua.md · liuyao.md
 │   ├── cross-system.md                   # 合参规则
 │   ├── classical-quotes.md               # 71 条可核验古籍引文（自动生成）
@@ -255,5 +298,10 @@ sanming-hecan/
 │   ├── sample_fact_sheet.md              # 示例事实单（由脚本生成）
 │   ├── sample_interpretation.md          # 示例：开发者完整解读版（Markdown）
 │   └── sample_interpretation_querent.txt # 示例：询问者纯文字版（同盘严格零 Markdown 白话）
-└── web/                                  # 可选本地网页版：排盘台 + AI 解读 / 角色匹配（见 web/README.md）
+└── web/                                  # 可选本地网页版：排盘台 + AI 解读 / 海报（见 web/README.md）
+    ├── server.py                         # 本地 HTTP 服务与 JSON API（含 /api/poster、/api/tree）
+    ├── ai.py                             # 六类 AI 提示词（bazi/ziwei/zonghe/poster/global/character）+ harness 环境变量 Key 自动检测
+    ├── ai_cli.py                         # AI 解读命令行（--status/--test/--kind/--prompt-only；与网页版同一套 Key 解析）
+    ├── posters.py                        # 单文件水墨海报渲染（八字四柱 / 紫微十二宫 / 综合印证）
+    └── templates/                        # 海报样式与页面骨架：poster-base.css、bazi-pan.css|html、ziwei-pan.css|html、zonghe-poster.css|html
 ```

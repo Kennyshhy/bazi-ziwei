@@ -3,13 +3,17 @@
 
 覆盖：
 - ai.normalize_ai_config：请求 > 环境变量 > 默认值；校验与密钥不回显；
-- 提示词拼装（global / character）与可复制「提示词包」；
+- 提示词拼装（bazi / ziwei / zonghe / poster / global / character）与可复制「提示词包」；
+- 三张单文件海报（八字四柱盘 / 紫微十二宫盘 / 综合印证本地事实版与 AI JSON 版）；
+- /api/poster、/api/tree 与 /api/interpret(kind=poster) 的海报渲染联动；
 - OpenAI 兼容 / Anthropic 接口的本地模拟 HTTP 调用（不访问外网）；
 - server.api_ai_status / api_ai_prompt / api_interpret / api_ai_test 的端到端联动；
 - supplement 星宿：出生农历优先、紫微安星日回退与晚子时说明。
 
 Run:  python -m unittest discover -s tests -v   (from skill root)
 """
+import contextlib
+import io
 import json
 import os
 import sys
@@ -27,13 +31,18 @@ for _p in (str(WEB), str(LIB), str(SCRIPTS)):
         sys.path.insert(0, _p)
 
 import ai  # noqa: E402
+import ai_cli  # noqa: E402
 import daming1566  # noqa: E402
+import posters  # noqa: E402
 import supplement  # noqa: E402
 import server  # noqa: E402
 
 AI_ENV_KEYS = (
     "SANMING_AI_PROVIDER", "SANMING_AI_BASE_URL", "SANMING_AI_API_KEY",
     "SANMING_AI_MODEL", "SANMING_AI_MAX_TOKENS", "SANMING_AI_TIMEOUT",
+) + tuple(src[0] for src in ai.HARNESS_KEY_SOURCES) + (
+    # 自动复用 harness 环境变量时可能读取的配套覆盖变量
+    "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "OPENAI_BASE_URL", "OPENAI_MODEL",
 )
 
 CHART_BODY = {
@@ -220,6 +229,14 @@ class AiConfigTests(_EnvIsolated):
                 with self.assertRaises(ai.AiConfigError):
                     ai.normalize_ai_config(item)
 
+    def test_max_tokens_ceiling_allows_long_reports(self):
+        cfg = ai.normalize_ai_config({"provider": "anthropic", "apiKey": "k", "maxTokens": 40000})
+        self.assertEqual(cfg["max_tokens"], 40000)
+        cfg2 = ai.normalize_ai_config({"provider": "anthropic", "apiKey": "k", "maxTokens": 64000})
+        self.assertEqual(cfg2["max_tokens"], 64000)
+        with self.assertRaises(ai.AiConfigError):
+            ai.normalize_ai_config({"provider": "anthropic", "apiKey": "k", "maxTokens": 64001})
+
     def test_env_status_does_not_leak_key(self):
         os.environ["SANMING_AI_PROVIDER"] = "anthropic"
         os.environ["SANMING_AI_API_KEY"] = "sk-ant-very-secret"
@@ -228,7 +245,8 @@ class AiConfigTests(_EnvIsolated):
         self.assertEqual(st["provider"], "anthropic")
         self.assertTrue(st["hasKey"])
         self.assertTrue(st["configured"])
-        self.assertEqual([k["id"] for k in st["kinds"]], ["global", "character"])
+        self.assertEqual([k["id"] for k in st["kinds"]],
+                         ["bazi", "ziwei", "zonghe", "poster", "global", "character"])
         self.assertEqual(len(st["presets"]), 9)
         dumped = json.dumps(st, ensure_ascii=False)
         self.assertNotIn("sk-ant-very-secret", dumped)
@@ -240,6 +258,105 @@ class AiConfigTests(_EnvIsolated):
         st2 = ai.env_status()
         self.assertFalse(st2["hasKey"])
         self.assertFalse(st2["configured"])
+        self.assertEqual(st2["keySource"], "")
+        self.assertEqual(st2["keyLabel"], "")
+
+    # ---- 自动复用 harness 环境变量里的 API Key --------------------------------
+
+    def test_harness_anthropic_auth_token_detected(self):
+        # 典型场景：Claude Code / Cherry Studio Agent 注入 ANTHROPIC_AUTH_TOKEN + ANTHROPIC_BASE_URL + ANTHROPIC_MODEL
+        os.environ.update({
+            "ANTHROPIC_AUTH_TOKEN": "sk-harness-token",
+            "ANTHROPIC_BASE_URL": "http://127.0.0.1:49832",
+            "ANTHROPIC_MODEL": "cherryai-subscription:deepseek-v4.1-flash-1214",
+        })
+        cfg = ai.normalize_ai_config({})
+        self.assertEqual(cfg["provider"], "anthropic")
+        self.assertEqual(cfg["base_url"], "http://127.0.0.1:49832")
+        self.assertEqual(cfg["model"], "cherryai-subscription:deepseek-v4.1-flash-1214")
+        self.assertEqual(cfg["api_key"], "sk-harness-token")
+        self.assertEqual(cfg["key_source"], "ANTHROPIC_AUTH_TOKEN")
+        self.assertEqual((cfg["max_tokens"], cfg["timeout"]), (16000, 300))
+
+    def test_harness_deepseek_and_openai_detected(self):
+        os.environ["DEEPSEEK_API_KEY"] = "sk-ds"
+        cfg = ai.normalize_ai_config({})
+        self.assertEqual(cfg["provider"], "openai")
+        self.assertEqual(cfg["base_url"], "https://api.deepseek.com/v1")
+        self.assertEqual(cfg["model"], "deepseek-chat")
+        self.assertEqual(cfg["api_key"], "sk-ds")
+        self.assertEqual(cfg["key_source"], "DEEPSEEK_API_KEY")
+
+        for k in AI_ENV_KEYS:
+            os.environ.pop(k, None)
+        os.environ.update({
+            "OPENAI_API_KEY": "sk-oai",
+            "OPENAI_BASE_URL": "https://gateway.example.com/v1/",
+            "OPENAI_MODEL": "gpt-test",
+        })
+        cfg2 = ai.normalize_ai_config({})
+        self.assertEqual(cfg2["provider"], "openai")
+        self.assertEqual(cfg2["base_url"], "https://gateway.example.com/v1")
+        self.assertEqual(cfg2["model"], "gpt-test")
+        self.assertEqual(cfg2["api_key"], "sk-oai")
+        self.assertEqual(cfg2["key_source"], "OPENAI_API_KEY")
+
+    def test_request_and_sanming_key_beat_harness(self):
+        os.environ["ANTHROPIC_AUTH_TOKEN"] = "sk-harness-token"
+        cfg = ai.normalize_ai_config({"provider": "anthropic", "apiKey": "sk-req"})
+        self.assertEqual(cfg["api_key"], "sk-req")
+        self.assertEqual(cfg["key_source"], "request")
+        os.environ["SANMING_AI_API_KEY"] = "sk-sanming"
+        cfg2 = ai.normalize_ai_config({})
+        self.assertEqual(cfg2["api_key"], "sk-sanming")
+        self.assertEqual(cfg2["key_source"], "SANMING_AI_API_KEY")
+
+    def test_harness_key_only_sent_to_matching_host_or_loopback(self):
+        os.environ["ANTHROPIC_AUTH_TOKEN"] = "sk-harness-token"
+        # 显式换到别的服务（OpenAI）：不能把 Anthropic 的 Key 发过去，报错里点明未自动使用
+        with self.assertRaises(ai.AiConfigError) as ctx:
+            ai.normalize_ai_config({"provider": "openai", "baseUrl": "https://api.openai.com/v1"})
+        self.assertIn("ANTHROPIC_AUTH_TOKEN", str(ctx.exception))
+        # 显式换成别的 Anthropic 主机：同样拒绝
+        with self.assertRaises(ai.AiConfigError) as ctx2:
+            ai.normalize_ai_config({"provider": "anthropic", "baseUrl": "https://evil.example.com"})
+        self.assertIn("ANTHROPIC_AUTH_TOKEN", str(ctx2.exception))
+        # 同主机（默认官方地址）或本机回环代理：允许复用
+        cfg = ai.normalize_ai_config({"provider": "anthropic", "baseUrl": "https://api.anthropic.com"})
+        self.assertEqual(cfg["api_key"], "sk-harness-token")
+        self.assertEqual(cfg["key_source"], "ANTHROPIC_AUTH_TOKEN")
+        cfg2 = ai.normalize_ai_config({"provider": "anthropic", "baseUrl": "http://127.0.0.1:9999"})
+        self.assertEqual(cfg2["api_key"], "sk-harness-token")
+        # 只填 Base URL 不选接口类型：按默认 openai 处理，不会把 Anthropic Key 配过去；回环可无 Key
+        cfg3 = ai.normalize_ai_config({"baseUrl": "http://127.0.0.1:11434/v1", "model": "qwen2.5:7b"})
+        self.assertEqual(cfg3["provider"], "openai")
+        self.assertEqual(cfg3["api_key"], "")
+
+    def test_env_status_reports_harness_source_without_leaking(self):
+        os.environ.update({
+            "ANTHROPIC_AUTH_TOKEN": "sk-harness-token",
+            "ANTHROPIC_BASE_URL": "http://127.0.0.1:49832",
+            "ANTHROPIC_MODEL": "harness-model",
+        })
+        st = ai.env_status()
+        self.assertTrue(st["hasKey"])
+        self.assertTrue(st["configured"])
+        self.assertEqual(st["provider"], "anthropic")
+        self.assertEqual(st["baseUrl"], "http://127.0.0.1:49832")
+        self.assertEqual(st["model"], "harness-model")
+        self.assertEqual(st["keySource"], "ANTHROPIC_AUTH_TOKEN")
+        self.assertIn("ANTHROPIC_AUTH_TOKEN", st["keyLabel"])
+        self.assertIn("Anthropic", st["keyLabel"])
+        dumped = json.dumps(st, ensure_ascii=False)
+        self.assertNotIn("sk-harness-token", dumped)
+        self.assertNotIn("apiKey", st)
+        self.assertNotIn("api_key", st)
+        # SANMING_AI_BASE_URL 指向别家时：不报告 harness Key 已配置
+        os.environ["SANMING_AI_BASE_URL"] = "https://api.openai.com/v1"
+        st2 = ai.env_status()
+        self.assertFalse(st2["hasKey"])
+        self.assertFalse(st2["configured"])
+        self.assertEqual(st2["keySource"], "")
 
 
 # ---------------------------------------------------------------------------
@@ -472,7 +589,8 @@ class ServerAiTests(_EnvIsolated):
     def test_api_ai_status(self):
         st = server.api_ai_status()
         self.assertEqual(st["service"], "sanming-ai")
-        self.assertEqual([k["id"] for k in st["kinds"]], ["global", "character"])
+        self.assertEqual([k["id"] for k in st["kinds"]],
+                         ["bazi", "ziwei", "zonghe", "poster", "global", "character"])
         self.assertTrue(all(k["title"] for k in st["kinds"]))
 
     def test_api_ai_prompt_global_and_character(self):
@@ -494,6 +612,52 @@ class ServerAiTests(_EnvIsolated):
         self.assertNotIn("可引用古籍原文", c["combined"])
         with self.assertRaises(server.BadRequest):
             server.api_ai_prompt(dict(CHART_BODY, kind="nope"))
+
+    def test_api_ai_prompt_separate_bazi_ziwei_zonghe_poster(self):
+        # 八字独立解读
+        b = server.api_ai_prompt(dict(CHART_BODY, kind="bazi"))
+        self.assertEqual(b["title"], "八字命理解读")
+        self.assertIn("子平派", b["system"])
+        self.assertIn("只解读「八字」", b["system"])
+        self.assertIn("六大维度", b["user"])
+        self.assertIn("## 0. 前置声明", b["user"])
+        self.assertIn("【前置声明】", b["system"])
+        self.assertIn("【固定声明】", b["system"])
+        self.assertIn("排盘事实单", b["user"])
+        self.assertEqual(b["suggestedMaxTokens"], 4096)
+        # 紫微独立解读
+        z = server.api_ai_prompt(dict(CHART_BODY, kind="ziwei"))
+        self.assertEqual(z["title"], "紫微斗数解读")
+        self.assertIn("三合派", z["system"])
+        self.assertIn("只解读「紫微斗数」", z["system"])
+        self.assertIn("🔴", z["user"])
+        self.assertIn("命格主轴速览", z["user"])
+        self.assertIn("排盘事实单", z["user"])
+        # 综合印证：未提供独立报告时给出明确占位提示
+        g = server.api_ai_prompt(dict(CHART_BODY, kind="zonghe"))
+        self.assertEqual(g["title"], "八字·紫微综合印证")
+        self.assertIn("【八字独立分析】", g["user"])
+        self.assertIn("【紫微独立分析】", g["user"])
+        self.assertIn("未提供——请直接从《排盘事实单》", g["user"])
+        self.assertIn("冲突判定规则", g["user"])
+        self.assertIn("🟢 印证", g["system"])
+        # 带独立报告时原样嵌入
+        g2 = server.api_ai_prompt(dict(CHART_BODY, kind="zonghe",
+                                       reports={"bazi": "八字独立报告占位内容AAA", "ziwei": "紫微独立报告占位内容BBB"}))
+        self.assertIn("八字独立报告占位内容AAA", g2["user"])
+        self.assertIn("紫微独立报告占位内容BBB", g2["user"])
+        self.assertNotIn("未提供——请直接从", g2["user"])
+        # 印证海报 JSON
+        p = server.api_ai_prompt(dict(CHART_BODY, kind="poster"))
+        self.assertEqual(p["title"], "综合印证海报（JSON）")
+        self.assertIn("JSON Schema", p["user"])
+        self.assertIn("verdict-yes", p["user"])
+        self.assertIn("绝对只输出 JSON", p["user"])
+        self.assertIn("海报", p["disclaimer"])
+        self.assertNotIn("可引用古籍原文", p["user"])
+        # 非法的 reports 形态被忽略而不是报错
+        g3 = server.api_ai_prompt(dict(CHART_BODY, kind="zonghe", reports=["bad"]))
+        self.assertIn("未提供——请直接从", g3["user"])
 
     def test_api_interpret_openai_mock(self):
         srv = MockApi(lambda rec: (200, _openai_reply("## 一、全局总览\n这是 mock 解读正文。")))
@@ -554,6 +718,221 @@ class ServerAiTests(_EnvIsolated):
         # 连通性测试只发一句最小请求，不带出生信息
         self.assertNotIn("排盘事实单", sent)
         self.assertNotIn("1990", sent)
+
+    def test_api_poster_local_three_types(self):
+        bz = server.api_poster(dict(CHART_BODY, type="bazi"))
+        self.assertTrue(bz["ok"])
+        self.assertEqual((bz["type"], bz["mode"]), ("bazi", "local"))
+        self.assertTrue(bz["filename"].endswith(".html"))
+        for kw in ("八字命盘", "四柱排盘", "算法补层", "大运", "流年", "神煞"):
+            self.assertIn(kw, bz["html"])
+        zw = server.api_poster(dict(CHART_BODY, type="ziwei"))
+        self.assertEqual((zw["type"], zw["mode"]), ("ziwei", "local"))
+        for kw in ("紫微斗数命盘", "pan-grid", "zw-center", "生年四化", "当前大限", "结构提示"):
+            self.assertIn(kw, zw["html"])
+        self.assertEqual(zw["html"].count('<div class="palace'), 12)
+        zh = server.api_poster(dict(CHART_BODY, type="zonghe"))
+        self.assertEqual(zh["mode"], "local")
+        for kw in ("本地事实版", "两盘原局", "六维度盘面事实对照", "待印证"):
+            self.assertIn(kw, zh["html"])
+        # 默认类型为 zonghe；非法类型 400
+        self.assertEqual(server.api_poster(dict(CHART_BODY))["type"], "zonghe")
+        with self.assertRaises(server.BadRequest):
+            server.api_poster(dict(CHART_BODY, type="nope"))
+
+    def test_api_poster_zonghe_ai_json(self):
+        poster = {
+            "meta": {"archetype_name": "测试原型"},
+            "consistency": "同向印证",
+            "dim": {"career": {"bazi": "B", "ziwei": "Z", "verdict": "🟢 同向",
+                               "verdict_class": "verdict-yes", "fused": "F"}},
+            "final": {"life_axis": "测试主轴", "advice": ["建议一"]},
+            "confidence": {"bazi_level": "中", "bazi_score": 0.6},
+        }
+        res = server.api_poster(dict(CHART_BODY, type="zonghe", poster=poster))
+        self.assertEqual(res["mode"], "ai")
+        for kw in ("测试原型", "同向印证", "测试主轴", "建议一", "verdict-yes", "综合印证"):
+            self.assertIn(kw, res["html"])
+        # 样式表注释里也有“本地事实版”字样，这里只看正文
+        body_html = res["html"].split("</style>", 1)[-1]
+        self.assertNotIn("本地事实版", body_html)
+        with self.assertRaises(server.BadRequest):
+            server.api_poster(dict(CHART_BODY, type="zonghe", poster="not-a-dict"))
+
+    def test_api_tree_text(self):
+        res = server.api_tree(dict(CHART_BODY))
+        self.assertTrue(res["ok"])
+        t = res["text"]
+        for kw in ("紫微斗数命盘", "命盘十二宫", "四柱", "算法补层", "大运", "命宫"):
+            self.assertIn(kw, t)
+        self.assertIn("├", t)
+
+    def test_api_interpret_poster_mock(self):
+        fake = {"meta": {"archetype_name": "外柔内刚"}, "consistency": "同向印证",
+                "final": {"life_axis": "以专业立身"}}
+        srv = MockApi(lambda rec: (200, _openai_reply("```json\n" + json.dumps(fake, ensure_ascii=False) + "\n```")))
+        self.addCleanup(srv.close)
+        body = dict(CHART_BODY, kind="poster", ai={
+            "provider": "openai", "baseUrl": srv.base + "/v1",
+            "model": "mock-model", "apiKey": "sk-mock-key",
+        })
+        res = server.api_interpret(body)
+        self.assertEqual(res["kind"], "poster")
+        self.assertEqual(res["title"], "综合印证海报（JSON）")
+        poster = res["poster"]
+        self.assertIsNotNone(poster["json"])
+        self.assertEqual(poster["parseError"], "")
+        self.assertIn("外柔内刚", poster["html"])
+        self.assertIn("综合印证", poster["html"])
+        self.assertTrue(poster["filename"].endswith(".html"))
+        # 非 JSON 回复：保留原文，解析错误可见，不抛异常
+        srv2 = MockApi(lambda rec: (200, _openai_reply("抱歉，我无法输出 JSON。")))
+        self.addCleanup(srv2.close)
+        body2 = dict(body, ai={"provider": "openai", "baseUrl": srv2.base + "/v1", "model": "m", "apiKey": "k"})
+        res2 = server.api_interpret(body2)
+        self.assertIsNone(res2["poster"]["json"])
+        self.assertIsNone(res2["poster"]["html"])
+        self.assertTrue(res2["poster"]["parseError"])
+
+
+# ---------------------------------------------------------------------------
+# 命令行 ai_cli.py（任意 harness 直接调用；自动复用 harness 环境变量里的 Key）
+# ---------------------------------------------------------------------------
+
+class AiCliTests(_EnvIsolated):
+    def _run(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ai_cli.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_status_reports_harness_source_without_leak(self):
+        os.environ.update({
+            "ANTHROPIC_AUTH_TOKEN": "sk-cli-harness-secret",
+            "ANTHROPIC_BASE_URL": "http://127.0.0.1:49832",
+            "ANTHROPIC_MODEL": "cli-harness-model",
+        })
+        code, out, _ = self._run(["--status", "--json"])
+        self.assertEqual(code, 0)
+        self.assertNotIn("sk-cli-harness-secret", out)
+        st = json.loads(out)
+        self.assertEqual((st["provider"], st["baseUrl"], st["model"]),
+                         ("anthropic", "http://127.0.0.1:49832", "cli-harness-model"))
+        self.assertEqual(st["keySource"], "ANTHROPIC_AUTH_TOKEN")
+        code2, out2, _ = self._run(["--status"])
+        self.assertEqual(code2, 0)
+        self.assertIn("ANTHROPIC_AUTH_TOKEN", out2)
+        self.assertNotIn("sk-cli-harness-secret", out2)
+
+    def test_prompt_only_needs_no_key(self):
+        code, out, _ = self._run([
+            "--prompt-only", "--kind", "ziwei",
+            "--solar", "1990-05-15", "--hour", "12:00", "--sex", "男", "--now", "2026-12-21",
+        ])
+        self.assertEqual(code, 0)
+        self.assertIn("排盘事实单", out)
+        self.assertIn("三合派", out)
+        self.assertIn("命格主轴速览", out)
+
+    def test_missing_args_exit_code(self):
+        code, _, err = self._run(["--kind", "bazi"])
+        self.assertEqual(code, 2)
+        self.assertIn("出生日期", err)
+        code2, _, err2 = self._run(["--kind", "bazi", "--solar", "1990-05-15", "--hour", "12:00"])
+        self.assertEqual(code2, 2)
+        self.assertIn("性别", err2)
+
+    def test_interpret_reuses_harness_key_against_matching_loopback(self):
+        srv = MockApi(lambda rec: (200, _anthropic_reply("## 最像的角色\n**主推：海瑞**")))
+        self.addCleanup(srv.close)
+        os.environ["ANTHROPIC_AUTH_TOKEN"] = "sk-cli-harness-secret"
+        code, out, err = self._run([
+            "--kind", "character", "--solar", "1990-05-15", "--hour", "12:00", "--sex", "男",
+            "--now", "2026-12-21", "--ai-provider", "anthropic", "--ai-base-url", srv.base,
+        ])
+        self.assertEqual(code, 0, err)
+        self.assertIn("海瑞", out)
+        self.assertIn("大明王朝1566", out)
+        req = srv.requests[0]
+        self.assertEqual(req["path"], "/v1/messages")
+        self.assertEqual(req["headers"]["x-api-key"], "sk-cli-harness-secret")
+        self.assertNotIn("sk-cli-harness-secret", out)
+        self.assertNotIn("sk-cli-harness-secret", err)
+
+
+class PosterModuleTests(unittest.TestCase):
+    def test_parse_ai_json_variants(self):
+        obj, err = posters.parse_ai_json('{"meta": {"archetype_name": "甲"}, "consistency": "同向印证"}')
+        self.assertEqual(err, "")
+        self.assertEqual(obj["meta"]["archetype_name"], "甲")
+        self.assertEqual(obj["consistency"], "同向印证")
+        # 带 ```json 围栏与前后杂文
+        wrapped = "以下是结果：\n```json\n{\"meta\": {\"archetype_name\": \"乙\"}}\n```\n完成"
+        obj2, err2 = posters.parse_ai_json(wrapped)
+        self.assertEqual(err2, "")
+        self.assertEqual(obj2["meta"]["archetype_name"], "乙")
+        # 非 JSON
+        obj3, err3 = posters.parse_ai_json("完全不是 JSON")
+        self.assertIsNone(obj3)
+        self.assertTrue(err3)
+        obj4, err4 = posters.parse_ai_json("")
+        self.assertIsNone(obj4)
+        self.assertTrue(err4)
+
+    def test_normalize_poster_fills_defaults(self):
+        n = posters.normalize_poster({"meta": {"archetype_name": "测试"}})
+        self.assertEqual(n["meta"]["archetype_name"], "测试")
+        self.assertEqual(len(n["strengths"]), 3)
+        self.assertEqual(len(n["weaknesses"]), 3)
+        self.assertEqual(len(n["conflicts"]), 3)
+        self.assertEqual(len(n["final"]["nodes"]), 5)
+        self.assertEqual(len(n["final"]["risks"]), 3)
+        self.assertEqual(len(n["final"]["leverage"]), 2)
+        self.assertEqual(len(n["final"]["advice"]), 4)
+        self.assertEqual(sorted(n["dim"].keys()),
+                         sorted(["career", "wealth", "marriage", "children", "family", "health"]))
+        # verdict / impact 文本反推 class
+        n2 = posters.normalize_poster({
+            "dim": {"career": {"verdict": "🔴 矛盾", "verdict_class": "bogus"}},
+            "conflicts": [{"point": "P", "impact": "高", "impact_class": "bogus"}],
+            "confidence": {"bazi_score": 85, "ziwei_score": -1},
+        })
+        self.assertEqual(n2["dim"]["career"]["verdict_class"], "verdict-no")
+        self.assertEqual(n2["conflicts"][0]["impact_class"], "high")
+        self.assertEqual(n2["confidence"]["bazi_score"], 0.85)
+        self.assertEqual(n2["confidence"]["ziwei_score"], 0.0)
+        # section_01 字数缺失时自动统计
+        n3 = posters.normalize_poster({"section_01": {"text": "甲乙丙丁"}})
+        self.assertEqual(n3["section_01"]["word_count"], 4)
+
+    def test_normalize_poster_bad_word_count_falls_back(self):
+        # AI 返回「约220字」或列表时不能 500，应回退为统计字数
+        for bad in ("约220字", ["220"], {"n": 220}, True):
+            n = posters.normalize_poster({"section_01": {"text": "甲乙丙丁", "word_count": bad}})
+            self.assertEqual(n["section_01"]["word_count"], 4)
+
+    def test_ziwei_poster_lunar_date_keeps_day(self):
+        chart = {
+            "bazi": {"input": {"solar": "1991-11-14 09:30", "sex": "男", "shichen": "巳 / 09:30"}},
+            "ziwei": {
+                "lunar": {"lunar_year": 1991, "lunar_month": 10, "lunar_day": 9, "is_leap": False},
+                "year_boundary": {"year_ganzhi": "辛未"},
+                "wuxing_ju": {"name": "金四局"}, "ming_zhu": "破军", "shen_zhu": "天相",
+            },
+        }
+        html = posters.render_poster(chart, "ziwei")["html"]
+        self.assertIn("1991年十月初九", html)
+        self.assertIn("农历 1991年十月初九", html)
+        self.assertIn("阴男", html)
+        # 缺 year_boundary 时不臆断阴阳
+        chart2 = {"bazi": {"input": {"sex": "男"}}, "ziwei": {"lunar": {"lunar_year": 1991, "lunar_month": 10, "lunar_day": 9}}}
+        html2 = posters.render_poster(chart2, "ziwei")["html"]
+        self.assertNotIn("阳男", html2)
+        self.assertNotIn("阴男", html2)
+        # 完全空盘也不崩
+        res = posters.render_poster({}, "ziwei")
+        self.assertTrue(res["ok"])
+        self.assertIn("紫微斗数命盘", res["html"])
 
 
 # ---------------------------------------------------------------------------

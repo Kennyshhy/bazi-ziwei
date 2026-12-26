@@ -262,15 +262,20 @@ expect_json("POST /api/factsheet 非法 mode → 400", "POST", "/api/factsheet",
 # AI 解读（/api/ai/status /api/ai/prompt /api/ai/test /api/interpret）
 # 注：这里只测不发起外网请求的路径；真实接口调用需要用户自己的 API Key。
 # ---------------------------------------------------------------------------
-aist = expect_json("GET /api/ai/status", "GET", "/api/ai/status", keys=("service", "provider", "baseUrl", "model", "hasKey", "configured", "maxTokens", "timeout", "providers", "presets", "kinds", "hint"))
+aist = expect_json("GET /api/ai/status", "GET", "/api/ai/status", keys=("service", "provider", "baseUrl", "model", "hasKey", "keySource", "keyLabel", "configured", "maxTokens", "timeout", "providers", "presets", "kinds", "hint"))
 if aist:
     check("ai.status service=sanming-ai", aist.get("service") == "sanming-ai", f"service={aist.get('service')}")
     check("ai.status providers 含 openai/anthropic", set(aist.get("providers") or []) >= {"openai", "anthropic"}, f"{aist.get('providers')}")
     pids = [p.get("id") for p in (aist.get("presets") or []) if isinstance(p, dict)]
     check("ai.status presets 含 deepseek/ollama/anthropic/custom", all(x in pids for x in ("deepseek", "ollama", "anthropic", "custom")), f"{pids}")
     kids = [k.get("id") if isinstance(k, dict) else k for k in (aist.get("kinds") or [])]
-    check("ai.status kinds = global/character", kids == ["global", "character"], f"{kids}")
+    check("ai.status kinds = bazi/ziwei/zonghe/poster/global/character",
+          kids == ["bazi", "ziwei", "zonghe", "poster", "global", "character"], f"{kids}")
     check("ai.status 不回显 API Key", not any(k.lower() in ("apikey", "api_key", "key") for k in aist), f"keys={list(aist)}")
+    check("ai.status keySource/keyLabel 为非敏感字符串且与 hasKey 一致",
+          isinstance(aist.get("keySource"), str) and isinstance(aist.get("keyLabel"), str)
+          and bool(aist.get("hasKey")) == bool(aist.get("keySource")),
+          f"hasKey={aist.get('hasKey')} keySource={aist.get('keySource')}")
 
 pg = expect_json("POST /api/ai/prompt 全局", "POST", "/api/ai/prompt", body=dict(CHART, kind="global"), keys=("ok", "kind", "title", "system", "user", "combined", "suggestedMaxTokens", "disclaimer", "factsheet"))
 if pg:
@@ -290,6 +295,23 @@ if pc:
     check("ai.prompt 角色 characterNote 非空", bool(pc.get("characterNote")), f"{str(pc.get('characterNote'))[:40]}")
     check("ai.prompt 角色不夹带古籍原文段", "可引用古籍原文" not in comb, "no quotes")
 
+pb = expect_json("POST /api/ai/prompt 八字独立", "POST", "/api/ai/prompt", body=dict(CHART, kind="bazi"), keys=("ok", "kind", "title", "system", "user", "combined", "disclaimer"))
+if pb:
+    comb = pb.get("combined") or ""
+    check("ai.prompt 八字独立：子平口径 + 六大维度", "子平派" in comb and "六大维度" in comb and "【前置声明】" in comb, f"chars={len(comb)}")
+pz = expect_json("POST /api/ai/prompt 紫微独立", "POST", "/api/ai/prompt", body=dict(CHART, kind="ziwei"), keys=("ok", "kind", "title", "system", "user", "combined", "disclaimer"))
+if pz:
+    comb = pz.get("combined") or ""
+    check("ai.prompt 紫微独立：三合主干 + 流年分层", "三合派" in comb and "🔴" in comb and "命格主轴速览" in comb, f"chars={len(comb)}")
+pzh = expect_json("POST /api/ai/prompt 综合印证", "POST", "/api/ai/prompt", body=dict(CHART, kind="zonghe"), keys=("ok", "kind", "title", "system", "user", "combined", "disclaimer"))
+if pzh:
+    comb = pzh.get("combined") or ""
+    check("ai.prompt 综合印证：双报告占位 + 冲突规则", "【八字独立分析】" in comb and "【紫微独立分析】" in comb and "冲突判定规则" in comb, f"chars={len(comb)}")
+pp = expect_json("POST /api/ai/prompt 印证海报", "POST", "/api/ai/prompt", body=dict(CHART, kind="poster"), keys=("ok", "kind", "title", "system", "user", "combined", "disclaimer"))
+if pp:
+    comb = pp.get("combined") or ""
+    check("ai.prompt 印证海报：JSON Schema + 严格 JSON 约束", "JSON Schema" in comb and "verdict-yes" in comb and "绝对只输出 JSON" in comb, f"chars={len(comb)}")
+
 expect_json("POST /api/ai/prompt 非法 kind → 400", "POST", "/api/ai/prompt", body=dict(CHART, kind="nope"), want=400)
 expect_json("POST /api/ai/prompt 非 JSON → 400", "POST", "/api/ai/prompt", raw="{bad", want=400)
 
@@ -299,6 +321,34 @@ expect_json("POST /api/interpret 非法 provider → 400", "POST", "/api/interpr
 expect_json("POST /api/interpret 非法 Base URL → 400", "POST", "/api/interpret", body=dict(CHART, kind="global", ai={"provider": "openai", "baseUrl": "ftp://x"}), want=400)
 expect_json("POST /api/interpret 含空白 API Key → 400", "POST", "/api/interpret", body=dict(CHART, kind="global", ai={"provider": "openai", "baseUrl": "https://api.deepseek.com/v1", "apiKey": "sk bad"}), want=400)
 expect_json("POST /api/ai/test 非法 provider → 400", "POST", "/api/ai/test", body={"ai": {"provider": "nope"}}, want=400)
+
+# ---------------------------------------------------------------------------
+# 本地海报（/api/poster）与树状文本（/api/tree）
+# ---------------------------------------------------------------------------
+p1 = expect_json("POST /api/poster bazi", "POST", "/api/poster", body=dict(CHART, type="bazi"), keys=("ok", "type", "mode", "html", "filename"))
+if p1:
+    h = p1.get("html") or ""
+    check("poster bazi 含四柱/大运/算法补层", "八字命盘" in h and "四柱排盘" in h and "算法补层" in h, f"chars={len(h)}")
+p2 = expect_json("POST /api/poster ziwei", "POST", "/api/poster", body=dict(CHART, type="ziwei"), keys=("ok", "type", "mode", "html", "filename"))
+if p2:
+    h = p2.get("html") or ""
+    n_pal = h.count('<div class="palace')
+    check("poster ziwei 含 12 宫与中宫", "pan-grid" in h and n_pal == 12 and "zw-center" in h, f"palaces={n_pal}")
+p3 = expect_json("POST /api/poster zonghe 本地事实版", "POST", "/api/poster", body=dict(CHART, type="zonghe"), keys=("ok", "type", "mode", "html", "filename"))
+if p3:
+    h = p3.get("html") or ""
+    check("poster zonghe 本地事实版标注待 AI 印证", "本地事实版" in h and "待印证" in h and p3.get("mode") == "local", f"mode={p3.get('mode')}")
+p4 = expect_json("POST /api/poster zonghe AI JSON", "POST", "/api/poster", body=dict(CHART, type="zonghe", poster={"meta": {"archetype_name": "冒烟测试"}, "consistency": "同向印证", "final": {"life_axis": "测试主轴"}}), keys=("ok", "type", "mode", "html"))
+if p4:
+    h = p4.get("html") or ""
+    check("poster zonghe AI 版渲染", p4.get("mode") == "ai" and "冒烟测试" in h and "测试主轴" in h, f"mode={p4.get('mode')}")
+expect_json("POST /api/poster 非法类型 → 400", "POST", "/api/poster", body=dict(CHART, type="nope"), want=400)
+
+tr = expect_json("POST /api/tree", "POST", "/api/tree", body=CHART, keys=("ok", "text"))
+if tr:
+    t = tr.get("text") or ""
+    check("tree 文本含紫微十二宫/八字四柱/算法补层",
+          all(k in t for k in ("紫微斗数命盘", "命盘十二宫", "八字命盘", "├四柱", "├算法补层", "├")), f"chars={len(t)}")
 
 # ---------------------------------------------------------------------------
 # /api/meihua

@@ -1,0 +1,171 @@
+/* 八字四柱盘（模板 B） */
+.pillars {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+.pillar {
+  background: var(--paper-card);
+  border: 1px solid var(--line-soft);
+  padding: 10px 12px 8px;
+  position: relative;
+  display: flex; flex-direction: column;
+}
+.pillar.day {
+  box-shadow: inset 0 0 0 1.5px var(--vermillion);
+  background: linear-gradient(160deg, #fbf3e2 0%, var(--paper-card) 70%);
+}
+.pillar .p-head {
+  display: flex; justify-content: space-between; align-items: baseline;
+  border-bottom: 1px dashed var(--line-soft);
+  padding-bottom: 4px; margin-bottom: 6px;
+}
+.pillar .p-label { font-size: 12px; letter-spacing: 2px; color: var(--ink-soft); }
+.pillar .p-ss { font-size: 12px; color: var(--vermillion); letter-spacing: 1px; }
+.pillar.day .p-ss { color: var(--ink); }
+.pillar .p-gz {
+  display: flex; justify-content: center; gap: 14px;
+  font-size: 42px; line-height: 1.15; font-weight: bold;
+  letter-spacing: 2px;
+  padding: 4px 0 0;
+}
+.pillar .p-gz .zhi { position: relative; }
+.pillar .p-wx {
+  text-align: center; font-size: 10.5px; color: var(--ink-faint);
+  letter-spacing: 3px; margin-bottom: 6px;
+}
+.pillar .p-meta { margin: 0; padding: 6px 0 0; border-top: 1px dashed var(--line-soft); font-size: 11.5px; }
+.pillar .p-meta > div { display: flex; gap: 6px; padding: 1.5px 0; }
+.pillar .p-meta dt { color: var(--ink-faint); width: 30px; flex: none; letter-spacing: 1px; }
+.pillar .p-meta dd { margin: 0; color: var(--ink); }
+.pillar .p-meta dd .cg { margin-right: 5px; white-space: nowrap; }
+.pillar .p-meta dd .cg i { font-style: normal; color: var(--ink-soft); font-size: 10.5px; margin-left: 1px; }
+.pillar .p-meta dd .cg em { font-style: normal; font-size: 10px; color: var(--ink-faint); }
+
+/* 大运带 */
+.dayun-band {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  border: 1px solid var(--line-soft);
+  background: var(--paper-card);
+}
+.dy {
+  padding: 8px 4px 7px; text-align: center;
+  border-right: 1px solid var(--line-faint);
+  position: relative;
+}
+.dy:last-child { border-right: none; }
+.dy .dy-gz { font-size: 20px; letter-spacing: 2px; line-height: 1.3; }
+.dy .dy-age { font-size: 10.5px; color: var(--ink-soft); }
+.dy .dy-yr { font-size: 9.5px; color: var(--ink-faint); letter-spacing: 0.3px; }
+.dy .dy-ss { font-size: 9.5px; color: var(--ink-faint); margin-top: 2px; }
+.dy.cur { background: rgba(193, 67, 47, 0.08); box-shadow: inset 0 -3px 0 var(--vermillion); }
+.dy.cur .dy-gz { color: var(--vermillion); }
+.dy.cur::before {
+  content: "当前"; position: absolute; top: 2px; left: 50%; transform: translateX(-50%);
+  font-size: 8.5px; color: var(--vermillion); letter-spacing: 2px;
+}
+.dy-head { font-size: 10px; color: var(--ink-faint); text-align: center; padding: 4px 0 2px; border-bottom: 1px dashed var(--line-soft); margin-bottom: 4px; letter-spacing: 1px; }
+
+/* 流年带 */
+.liunian-band { display: flex; flex-wrap: wrap; gap: 4px; }
+.ln {
+  flex: 1 0 auto; min-width: 68px; text-align: center;
+  padding: 4px 4px 3px; border: 1px solid var(--line-soft);
+  background: var(--paper-card); font-size: 11px;
+}
+.ln .ln-y { font-size: 9.5px; color: var(--ink-faint); display: block; letter-spacing: 0.5px; }
+.ln .ln-gz { font-size: 15px; letter-spacing: 1.5px; }
+.ln.cur { border-color: var(--vermillion); background: rgba(193, 67, 47, 0.07); }
+.ln.cur .ln-gz { color: var(--vermillion); }
+.ln.cur .ln-y { color: var(--vermillion); }
+
+/* 算法补层 */
+.enrich-grid {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 10px;
+}
+.ecard {
+  background: var(--paper-card);
+  border: 1px solid var(--line-soft);
+  padding: 11px 13px 10px;
+  position: relative;
+  min-width: 0;
+}
+.ecard .ec-title {
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-size: 11px; color: var(--ink-soft); letter-spacing: 2px;
+  margin-bottom: 6px;
+}
+.ecard .ec-title .note { font-size: 10px; color: var(--ink-faint); letter-spacing: 0; }
+.span-4 { grid-column: span 4; }
+.span-5 { grid-column: span 5; }
+.span-6 { grid-column: span 6; }
+.span-7 { grid-column: span 7; }
+.span-8 { grid-column: span 8; }
+.span-12 { grid-column: span 12; }
+/* 格局 */
+.geju-main { font-size: 26px; letter-spacing: 3px; color: var(--vermillion); line-height: 1.3; }
+.geju-basis { font-size: 11.5px; color: var(--ink-soft); margin-top: 4px; line-height: 1.7; }
+/* 旺衰 */
+.ws-head { display: flex; align-items: baseline; gap: 10px; }
+.ws-verdict { font-size: 24px; letter-spacing: 2px; line-height: 1.3; }
+.ws-score { font-size: 12px; color: var(--ink-soft); }
+.ws-bars { margin-top: 8px; display: grid; gap: 4px; }
+.ws-bar { display: grid; grid-template-columns: 44px 1fr 44px; gap: 6px; align-items: center; font-size: 10.5px; color: var(--ink-soft); }
+.ws-bar .track { height: 6px; background: var(--paper-deep); position: relative; border-radius: 3px; overflow: hidden; }
+.ws-bar .fill { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.ws-bar .fill.pos { background: var(--jade); left: 50%; }
+.ws-bar .fill.neg { background: var(--vermillion); right: 50%; }
+.ws-bar .v { text-align: right; font-family: "JetBrains Mono", Consolas, monospace; font-size: 10px; color: var(--ink); }
+.ws-bar .lbl { letter-spacing: 1px; }
+.ws-details { margin-top: 8px; font-size: 10px; color: var(--ink-faint); line-height: 1.7; max-height: 58px; overflow: hidden; }
+/* 调候 / 旺相 */
+.tiaohou { display: flex; gap: 8px; align-items: center; }
+.tiaohou .th-char {
+  width: 38px; height: 38px; display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--jade); color: var(--jade); font-size: 22px;
+  background: rgba(74, 124, 78, 0.06);
+}
+.wx-chips { display: flex; gap: 5px; flex-wrap: wrap; }
+.wx-chip {
+  flex: 1; min-width: 42px; text-align: center; padding: 4px 2px;
+  border: 1px solid var(--line-soft); background: rgba(255, 255, 255, 0.4); line-height: 1.4;
+}
+.wx-chip b { display: block; font-size: 16px; font-weight: normal; letter-spacing: 2px; }
+.wx-chip span { font-size: 10.5px; color: var(--ink-soft); letter-spacing: 1px; }
+/* 五行统计 */
+.wxstat-row { display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: end; margin-bottom: 5px; }
+.wxstat-row .rl { font-size: 10px; color: var(--ink-faint); text-align: right; padding-bottom: 2px; letter-spacing: 0.5px; }
+.wxstat-bars { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; align-items: end; height: 56px; }
+.wxstat { display: flex; flex-direction: column; align-items: center; justify-content: end; height: 100%; }
+.wxstat .col { width: 16px; border-radius: 2px 2px 0 0; min-height: 2px; opacity: 0.86; }
+.wxstat .wxname { font-size: 10px; color: var(--ink-soft); margin-top: 2px; letter-spacing: 1px; }
+.wxstat .wxval { font-size: 9px; color: var(--ink-faint); font-family: "JetBrains Mono", Consolas, monospace; }
+.wxstat-meta { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 6px; font-size: 10.5px; color: var(--ink-soft); }
+/* 关系列表 */
+.rel-list { display: flex; flex-direction: column; gap: 4px; }
+.rel-item { display: flex; align-items: center; gap: 6px; font-size: 11.5px; flex-wrap: wrap; }
+.rel-item .rt {
+  font-size: 10px; padding: 0 5px; border: 1px solid var(--line-soft); color: var(--ink-soft);
+  letter-spacing: 1px; flex: none;
+}
+.rel-item .rt.chong { color: var(--vermillion); border-color: var(--vermillion); }
+.rel-item .rt.he { color: var(--jade); border-color: var(--jade); }
+.rel-item .rt.hai, .rel-item .rt.xing { color: var(--warn); border-color: var(--warn); }
+.rel-item .rt.gong, .rel-item .rt.an { color: var(--azure); border-color: var(--azure); }
+.rel-item .rg { font-size: 15px; letter-spacing: 2px; }
+.rel-item .rp { font-size: 10px; color: var(--ink-faint); }
+.rel-item .rd { font-size: 10.5px; color: var(--ink-soft); }
+/* 整柱 */
+.pv-list { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.pv { text-align: center; border: 1px solid var(--line-faint); padding: 5px 2px; background: rgba(255, 255, 255, 0.35); }
+.pv .pv-p { font-size: 10px; color: var(--ink-faint); letter-spacing: 1px; }
+.pv .pv-gz { font-size: 17px; letter-spacing: 2px; }
+.pv .pv-v { font-size: 10.5px; color: var(--ink-soft); }
+/* 神煞 */
+.shensha { display: flex; flex-wrap: wrap; gap: 4px; }
+.shensha .tag { font-size: 10.5px; }
+/* 小节内说明 */
+.mini-note { font-size: 10px; color: var(--ink-faint); margin-top: 5px; line-height: 1.6; }

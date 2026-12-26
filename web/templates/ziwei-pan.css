@@ -1,0 +1,116 @@
+/* 紫微斗数 4×4 十二宫盘 */
+.pan-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(4, minmax(158px, 1fr));
+  gap: 0;
+  border: 1px solid var(--line);
+  background: var(--line-soft);
+}
+.palace {
+  background: var(--paper);
+  padding: 8px 9px 6px;
+  position: relative;
+  display: flex; flex-direction: column;
+  font-size: 11.5px;
+  min-width: 0;
+  overflow: hidden;
+}
+.palace.ming {
+  box-shadow: inset 0 0 0 2px var(--vermillion);
+  background: linear-gradient(135deg, #faf3e2 0%, var(--paper) 72%);
+}
+.palace.body::after {
+  content: "身"; position: absolute; top: 5px; right: 5px;
+  font-size: 11px; color: var(--vermillion);
+  border: 1px solid var(--vermillion);
+  width: 18px; height: 18px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 2px; background: rgba(250, 243, 226, 0.9);
+}
+.palace.current-daxian { background: linear-gradient(160deg, rgba(193, 67, 47, 0.07), var(--paper) 70%); }
+.palace.current-daxian .limits .daxian { color: var(--vermillion); font-weight: bold; }
+.palace .p-top {
+  display: flex; justify-content: space-between; align-items: baseline;
+  border-bottom: 1px dashed var(--line-soft);
+  padding-bottom: 3px; margin-bottom: 5px;
+}
+.palace .p-name { font-size: 12.5px; font-weight: bold; letter-spacing: 1px; }
+.palace .p-gz { font-size: 10.5px; color: var(--ink-soft); letter-spacing: 1px; }
+.palace .main-stars { display: flex; flex-wrap: wrap; gap: 2px 7px; margin-bottom: 3px; }
+.palace .star { font-size: 15px; font-weight: bold; line-height: 1.35; white-space: nowrap; }
+.palace .star .br { font-size: 9px; font-weight: normal; color: var(--ink-faint); margin-left: 1px; }
+.palace .star .sh {
+  font-size: 9px; margin-left: 2px; padding: 0 2px;
+  border: 1px solid currentColor; border-radius: 2px; vertical-align: 1px;
+}
+.palace .aux-stars { font-size: 11px; color: var(--ink-soft); line-height: 1.55; margin-bottom: 2px; }
+.palace .aux-stars .sha { color: var(--vermillion-deep); }
+.palace .small-stars { font-size: 9.5px; color: var(--ink-faint); line-height: 1.5; margin-bottom: 3px; }
+.palace .limits {
+  margin-top: auto; padding-top: 4px;
+  border-top: 1px dashed var(--line-soft);
+  font-size: 9.5px; color: var(--ink-soft); line-height: 1.55;
+}
+.palace .limits .daxian { color: var(--ink); }
+.palace .limits .self-hua { color: var(--azure); margin-left: 4px; }
+.palace .laiyin {
+  position: absolute; bottom: 5px; right: 6px;
+  font-size: 8.5px; color: var(--vermillion); opacity: 0.8; letter-spacing: 1px;
+}
+.sihua-禄 { color: var(--vermillion); }
+.sihua-权 { color: var(--azure); }
+.sihua-科 { color: var(--jade); }
+.sihua-忌 { color: var(--obsidian); }
+.palace-empty { color: var(--ink-faint); font-size: 11px; }
+.palace .limit-mark {
+  position: absolute; top: 5px; left: 50%; transform: translateX(-50%);
+  font-size: 8px; color: var(--vermillion); letter-spacing: 2px; opacity: 0.75;
+}
+
+/* 中宫 */
+.zw-center {
+  grid-column: 2 / 4; grid-row: 2 / 4;
+  background: var(--paper);
+  padding: 16px 18px;
+  display: flex; flex-direction: column; justify-content: center; align-items: center;
+  text-align: center; gap: 6px;
+  border: 1px solid var(--line);
+}
+.zw-center .name { font-size: 22px; letter-spacing: 8px; margin-bottom: 2px; }
+.zw-center .meta { color: var(--ink-soft); font-size: 11px; line-height: 1.9; letter-spacing: 0.6px; }
+.zw-center .sizhu { margin-top: 6px; display: flex; gap: 10px; }
+.zw-center .sizhu .pillar {
+  display: flex; flex-direction: column; align-items: center;
+  padding: 4px 8px; background: var(--paper-deep); border: 1px solid var(--line-soft);
+}
+.zw-center .sizhu .pillar .label { font-size: 9px; color: var(--ink-faint); letter-spacing: 2px; }
+.zw-center .sizhu .pillar .gan { font-size: 17px; font-weight: bold; line-height: 1.25; }
+.zw-center .sizhu .pillar .zhi { font-size: 15px; color: var(--ink-soft); line-height: 1.25; }
+.zw-center .sihua-line { font-size: 10.5px; color: var(--ink-soft); margin-top: 4px; letter-spacing: 0.5px; }
+.zw-center .sihua-line b { font-weight: normal; }
+.zw-center .sihua-line .hl { color: var(--vermillion); }
+.zw-center .sihua-line .hq { color: var(--azure); }
+.zw-center .sihua-line .hk { color: var(--jade); }
+.zw-center .sihua-line .hj { color: var(--obsidian); }
+.zw-center .seal-mini {
+  position: absolute; right: 10px; bottom: 8px;
+  width: 34px; height: 34px; font-size: 11px;
+  display: flex; align-items: center; justify-content: center;
+  border: 1.4px solid var(--vermillion); color: var(--vermillion);
+  transform: rotate(-4deg); letter-spacing: 1px; opacity: 0.8;
+}
+.zw-center { position: relative; }
+
+/* 下方信息条 */
+.zw-strip {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px;
+}
+.zw-box {
+  background: var(--paper-card); border: 1px solid var(--line-soft);
+  padding: 8px 10px; font-size: 11px; line-height: 1.75;
+}
+.zw-box .k { color: var(--ink-faint); letter-spacing: 1px; font-size: 10px; }
+.zw-box .v { color: var(--ink); }
+.zw-box .v .sub { color: var(--ink-soft); font-size: 10.5px; }
+.zw-note { margin-top: 8px; font-size: 10px; color: var(--ink-faint); line-height: 1.7; }

@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """八字事实层：在 bazi_core 排盘结果上追加客观关系与结构化字段。
 
-只做“事实标注”（五行计数、藏干根气、刑冲合害、大运时间轴等），
-不代替解读层判断身旺身弱、格局成败与喜用神。
+除了事实标注（五行计数、藏干根气、刑冲合害、大运时间轴等），
+还挂载 bazi_enrich 的「算法补层」（格局 / 旺衰评分 / 调候用神 / 五行统计 /
+干支关系含拱合拱会暗合 / 整柱 / 自坐）—— 这些是通行子平口径的参考信号，
+不代替命理师综合判断；view["enrich"] 仅作补层输出，不改变事实层字段。
 """
 from __future__ import annotations
 
@@ -10,8 +12,10 @@ from datetime import datetime
 
 try:
     from . import bazi_core as bc
+    from . import bazi_enrich as be
 except ImportError:  # pragma: no cover
     import bazi_core as bc  # type: ignore
+    import bazi_enrich as be  # type: ignore
 
 GAN = bc.GAN
 ZHI = bc.ZHI
@@ -283,6 +287,15 @@ def build_bazi_view(result, analysis_year, analysis_month=7):
         "dayun_rows": result["dayun_rows"],
         "deceased_year": result.get("deceased_year"),
     }
+    # 算法补层（融合自 bazi-ziwei-skills 的 enrichBazi）：
+    # 格局 / 旺衰评分 / 调候用神 / 五行统计 / 天干关系 / 地支关系（含拱合拱会暗合）/ 整柱 / 自坐
+    si_zhu = {
+        "年": {"gan": y_gan, "zhi": y_zhi},
+        "月": {"gan": m_gan, "zhi": m_zhi},
+        "日": {"gan": d_gan, "zhi": d_zhi},
+        "时": ({"gan": h_gan, "zhi": h_zhi} if hour_known else None),
+    }
+    view["enrich"] = be.enrich_bazi(si_zhu)
     return view
 
 
@@ -347,6 +360,9 @@ def format_bazi_text(view):
         reltxt.extend(ln["relations_with_current_dayun"])
     out.append("分析流年：%d %s%s" % (ln["analysis_year"], ln["ganzhi"],
                                      "；与原局/大运：" + "，".join(reltxt) if reltxt else "；与原局/大运未见显著冲合"))
+    enrich_lines = be.format_enrich_lines(view.get("enrich") or {})
+    if enrich_lines:
+        out.extend(enrich_lines)
     if view["shensha"]:
         out.append("神煞（脚本口径，辅助参考）：")
         out.extend(view["shensha"])

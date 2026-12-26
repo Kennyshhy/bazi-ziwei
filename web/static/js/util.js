@@ -94,12 +94,14 @@ export function toast(message, { error = false, ms = 2400 } = {}) {
 
 let modalCopyText = "";
 
-export function openModal({ title = "", html = "", copy = "" } = {}) {
+export function openModal({ title = "", html = "", copy = "", wide = false } = {}) {
   const modal = $("#modal");
   if (!modal) return;
   const titleEl = $("#modalTitle");
   const bodyEl = $("#modalBody");
   const copyBtn = $("#modalCopy");
+  const card = modal.querySelector(".modal-card");
+  if (card) card.classList.toggle("is-wide", !!wide);
   if (titleEl) titleEl.textContent = title;
   if (bodyEl) bodyEl.innerHTML = html;
   modalCopyText = copy || "";
