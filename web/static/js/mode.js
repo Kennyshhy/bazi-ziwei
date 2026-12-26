@@ -214,16 +214,16 @@ function gateChooseHtml() {
     <div class="mode-choices">
       <button type="button" class="mode-choice" data-mode-pick="global">
         <span class="mode-choice-title">全局模式<em class="mode-lock">需密码</em></span>
-        <span class="mode-choice-desc">完整盘面与工具：四柱、十神、藏干、大运流年、紫微十二宫、格局、事实单与 JSON 导出，以及梅花易数、六爻纳甲、古籍典藏全部标签。</span>
+        <span class="mode-choice-desc">完整盘面与工具：四柱、十神、藏干、大运流年、紫微十二宫、格局、事实单与 JSON 导出、AI 解读与《大明王朝1566》角色匹配，以及梅花易数、六爻纳甲、古籍典藏全部标签。</span>
         <span class="mode-choice-meta">首次进入要设置密码，之后每次进入凭密码开启。</span>
       </button>
       <button type="button" class="mode-choice" data-mode-pick="querent">
         <span class="mode-choice-title">询问者对话模式</span>
         <span class="mode-choice-desc">逐步问答收集出生信息；右侧只给纯文字事实摘要与七项辅助格子，不显示技术盘面，也不显示梅花／六爻／古籍。</span>
-        <span class="mode-choice-meta">不需要密码。本页未接入 AI，不会自动写吉凶断语。</span>
+        <span class="mode-choice-meta">不需要密码。询问者模式不接入 AI，不会自动写吉凶断语。</span>
       </button>
     </div>
-    <p class="mode-note">全局模式的密码只保存在本机浏览器，以加盐摘要形式存放，仅作界面锁：不加密任何数据，不能替代系统账户，也无法阻止能使用此电脑或开发者工具的人。出生信息只在本机由 Python 脚本处理，不上传网络。</p>
+    <p class="mode-note">全局模式的密码只保存在本机浏览器，以加盐摘要形式存放，仅作界面锁：不加密任何数据，不能替代系统账户，也无法阻止能使用此电脑或开发者工具的人。出生信息只在本机由 Python 脚本处理，不上传网络；全局模式的「AI 解读」只有在你点击生成时才会把排盘事实单发给你设置的 AI 接口。</p>
     ${cur}`;
 }
 

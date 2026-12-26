@@ -250,9 +250,10 @@ sanming-hecan/
 ├── assets/
 │   ├── calendar/lunar_1500_2500.json     # 查表农历（主覆盖 1500–2500，含边界年）
 │   └── classics/                         # zhouyi.json / meihua_classic.json / quotes.json
-├── tests/                                # 回归与校验测试
-└── examples/
-    ├── sample_fact_sheet.md              # 示例事实单（由脚本生成）
-    ├── sample_interpretation.md          # 示例：开发者完整解读版（Markdown）
-    └── sample_interpretation_querent.txt # 示例：询问者纯文字版（同盘严格零 Markdown 白话）
+├── tests/                                # 回归与校验测试（test_sanming.py / test_web_ai.py + fixtures）
+├── examples/
+│   ├── sample_fact_sheet.md              # 示例事实单（由脚本生成）
+│   ├── sample_interpretation.md          # 示例：开发者完整解读版（Markdown）
+│   └── sample_interpretation_querent.txt # 示例：询问者纯文字版（同盘严格零 Markdown 白话）
+└── web/                                  # 可选本地网页版：排盘台 + AI 解读 / 角色匹配（见 web/README.md）
 ```

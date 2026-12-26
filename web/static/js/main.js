@@ -5,6 +5,7 @@ import { initChartView } from "./chart.js";
 import { initMeihuaView } from "./meihua.js";
 import { initLiuyaoView } from "./liuyao.js";
 import { initClassicsView } from "./classics.js";
+import { initAiView } from "./ai.js";
 
 const VIEWS = ["chart", "meihua", "liuyao", "classics"];
 const THEME_KEY = "sm-theme";
@@ -247,7 +248,7 @@ function boot() {
   initTooltips();
   initGlobalErrors();
 
-  [initChartView, initMeihuaView, initLiuyaoView, initClassicsView].forEach((fn) => {
+  [initChartView, initMeihuaView, initLiuyaoView, initClassicsView, initAiView].forEach((fn) => {
     try {
       fn();
     } catch (err) {

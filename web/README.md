@@ -1,11 +1,11 @@
 # 三命合参 · 可交互排盘台（本地 Web）
 
-以技能包 [`sanming-hecan` v1.4.0](https://github.com/Kennyshhy/bazi-ziwei) 为唯一推演后端的本地网页：
-四柱八字、紫微斗数、梅花易数、六爻纳甲、古籍典藏，全部在一页之内完成。
+以技能包 [`sanming-hecan` v1.5.0](https://github.com/Kennyshhy/bazi-ziwei) 为唯一推演后端的本地网页：
+四柱八字、紫微斗数、梅花易数、六爻纳甲、古籍典藏，全部在一页之内完成；全局模式下还可联动你自己配置的 AI 接口，生成**全局命理解读**与**《大明王朝1566》角色匹配**趣味小环节。
 
-- **纯本地**：只监听 `127.0.0.1`，不访问外网、不加载 CDN/字体/统计脚本；出生信息只在本机内存里交给 Python 脚本处理。
+- **默认本地、AI 需你主动触发**：只监听 `127.0.0.1`，页面不加载 CDN/字体/统计脚本；出生信息默认只在本机内存里交给 Python 脚本处理。只有你在全局模式点击「生成全局命理解读 / 角色匹配 / 测试连接」时，本机服务才会把排盘事实单（测试连接只发一句「请只回复：OK」）发往你自己填写的 AI 接口；不配置接口也可用「提示词包」复制给任意 AI 本体。
 - **零构建**：Python 标准库 HTTP 服务 + 原生 ES Modules / CSS，无 npm、无打包步骤、无第三方依赖。
-- **不编造**：所有排盘、起卦、断语、引文都来自 `scripts/sanming.py` 与技能包 `assets/classics` 的可核验材料；前端只负责呈现与交互。
+- **不编造**：所有排盘、起卦、引文都来自 `scripts/sanming.py` 与技能包 `assets/classics` 的可核验材料；AI 解读只是把盘面事实单交给模型按固定提示词组织语言，卡片内固定附免责声明。
 - **先选模式再排盘**：载入后先选「全局模式」（需设置/输入本机密码）或「询问者对话模式」（逐步问答 + 纯文字事实摘要，不需要密码）；同一张盘可随时切换展示方式，不会重新排盘。
 
 ---
@@ -76,8 +76,8 @@ python server.py --port 9000 --verbose
 
 | 模式 | 开启方式 | 可见内容 |
 |---|---|---|
-| **全局模式** | 首次进入设置 4–64 位本机密码（两次输入确认），之后每次进入输入密码 | 全部四个标签；完整盘面（四柱、十神、藏干、大运流年、紫微十二宫、格局）、七项辅助信息、神煞释义、事实单 Markdown、复制/下载 JSON |
-| **询问者对话模式** | 不需要密码 | 左侧 7 步问答收集资料；右侧只给简化盘头、七项辅助信息格子和纯文字事实摘要（可复制）。不显示技术盘面，不显示梅花 / 六爻 / 古籍标签，不开放事实单与 JSON 导出 |
+| **全局模式** | 首次进入设置 4–64 位本机密码（两次输入确认），之后每次进入输入密码 | 全部四个标签；完整盘面（四柱、十神、藏干、大运流年、紫微十二宫、格局）、七项辅助信息、神煞释义、事实单 Markdown、复制/下载 JSON；命盘结果下方的「AI 解读」卡片（全局解读 / 《大明王朝1566》角色匹配，需你主动点击生成） |
+| **询问者对话模式** | 不需要密码 | 左侧 7 步问答收集资料；右侧只给简化盘头、七项辅助信息格子和纯文字事实摘要（可复制）。不显示技术盘面，不显示梅花 / 六爻 / 古籍标签，不开放事实单与 JSON 导出，**也没有 AI 解读卡片** |
 
 - 模式只在本次页面会话内有效，**刷新后会重新询问**；全局密码摘要保存在浏览器 `localStorage`，刷新后进入全局仍需输入密码。
 - 顶栏右侧的模式徽标可随时重新打开门禁切换：全局 → 询问者不需要密码；询问者 → 全局需要输入密码（尚未设置则先设置）。同一张盘在两种模式间切换只重绘展示，**不会重新调用脚本排盘**；从询问者流程切到全局时，左侧表单会自动同步为这张盘的出生信息。若在全局模式用表单另排了一张新盘，再切到询问者模式，右侧展示的是这张新盘的纯文字摘要，左侧问答会重置成新一轮并提示「右侧这张盘来自全局模式表单」，答完点「开始排盘」才会替换右侧结果。
@@ -100,12 +100,16 @@ python server.py --port 9000 --verbose
 - **辅助信息（本页补算）**：盘头下方七个可点击的格子——星座、命卦、星宿、胎元、身宫、命宫、胎息，每格标「补算」，点击弹出该格的值、口径依据与提醒；折叠区也列出七项依据。七项由 `supplement.py` 按通行口径补算，**脚本未输出、非古籍原文、不作断语**，不参与格局/用神判定（详见「口径与边界」第 10 条）。
 - **事实单 Markdown**：弹窗查看并可一键复制（`all … --format markdown`）。
 - **复制 JSON / 下载 JSON**：`sanming-chart-<日期>-<性别>.json`。
+- **AI 解读（仅全局模式，可选）**：结果下方的「AI 解读」卡片有两个页签——「全局命理解读」（八字全局、紫微斗数、命卦与星宿、三系统合参，带可引用古籍原文清单）与「角色匹配 · 《大明王朝1566》」（从 21 位角色中主推 1 位、备选 2 位，附性格/行事风格/做事态度对照）。只有点击「生成全局命理解读」或「角色匹配 · 《大明王朝1566》」才发起请求（非流式，可点「停止」中止）；结果可「复制解读」或「下载 Markdown」。没配置接口时可点「提示词包 · 全局解读 / 角色匹配」，把同一套系统指令、排盘事实单与输出结构复制给任意 AI 本体（不经过任何外部网络）。
+  - 「接口设置」：服务预设（DeepSeek / OpenAI / Kimi / 智谱 / 通义 / OpenRouter / Ollama / Anthropic / 自定义）、接口类型（OpenAI 兼容 / Anthropic）、Base URL、模型、输出上限、超时、API Key，并可「测试连接」（只发一句「请只回复：OK」，不带出生信息）。API Key 为密码框，只在点击生成/测试时经本机服务转发，不写盘、不写日志、不在错误信息或返回值中回显；只有勾选「记住到本机浏览器」才把设置（含 API Key 明文）存入 `localStorage["sm-ai-settings"]`，取消勾选或点「清除已保存的设置」即删除。
+  - Anthropic 接口默认启用服务端拒答回退：请求带 `anthropic-beta: server-side-fallback-2026-07-01` 与 `fallbacks: "default"`；若接口不支持该字段（如兼容代理返回 400），会自动去掉它重试一次。模型若仍拒答（`stop_reason: "refusal"`）或输出被 `max_tokens` 截断，卡片会给出对应提示。
+  - AI 生成内容仅作传统文化参考，卡片内固定附免责声明；角色匹配纯属娱乐，不是对剧中或历史人物的评价。
 
 ### 询问者对话模式（命盘标签内的简化视图）
 
 左侧为逐步问答：所问事项（选填）→ 阳历/农历 → 出生日期（农历可勾闰月）→ 钟点或只知时辰 → 性别 → 出生地（选填）→ 确认信息摘要 → 开始排盘；可返回上一步修改、完成后可「修改信息」或「重新开始」。
 
-右侧只呈现：基本资料、四柱与五行概览、大运与流年、紫微斗数结构、七项辅助信息格子，以及一段**零 Markdown 的纯文字事实摘要**（【所问事项】【基本资料】【四柱与五行】【大运与流年】【紫微斗数结构】【辅助信息（本页补算，脚本未输出）】【脚本提示】【说明】），可一键复制。**本页没有接入 AI**，不会自动生成吉凶断语、初判或结论；需要完整盘面时按提示切换全局模式并输入密码。
+右侧只呈现：基本资料、四柱与五行概览、大运与流年、紫微斗数结构、七项辅助信息格子，以及一段**零 Markdown 的纯文字事实摘要**（【所问事项】【基本资料】【四柱与五行】【大运与流年】【紫微斗数结构】【辅助信息（本页补算，脚本未输出）】【脚本提示】【说明】），可一键复制。**询问者模式不接入 AI**（没有 AI 解读卡片），不会自动生成吉凶断语、初判或结论；需要完整盘面或 AI 解读时按提示切换全局模式并输入密码。
 
 ### 2. 梅花易数
 
@@ -146,11 +150,11 @@ python server.py --port 9000 --verbose
 4. **一事一占**。同一件事只起一卦（「初筮告，再三渎」）；页面不会在重复点击或调整参数时自动重起卦，已有卦象也不会因校准而改变，需要重新起卦须由你主动操作。
 5. **外应只来自用户输入**。梅花易数的外应、己身动静等字段完全由用户填写，页面不自动生成、不脑补。
 6. **模拟掷币仅供演示**。六爻的「程序模拟掷币」只是把随机数填进六爻方便体验；凡由程序生成的盘，界面都会注明「仅供演示」，真实占问请亲手掷币后录入。
-7. **隐私**。服务默认只绑定 `127.0.0.1`；API 响应带 `Cache-Control: no-store`，静态响应带 `no-cache`；页面不请求任何外部资源。出生信息不会离开本机，也不会被写入文件（下载 JSON 只在你主动点击时由浏览器保存）。
+7. **隐私与 AI 发送边界**。服务默认只绑定 `127.0.0.1`；API 响应带 `Cache-Control: no-store`，静态响应带 `no-cache`；页面不请求任何外部资源。出生信息默认只在本机处理、不写入文件（下载 JSON 只在你主动点击时由浏览器保存）。**只有**你点击「生成全局命理解读 / 角色匹配 / 测试连接」时，本机服务才会把排盘事实单（测试连接只发一句「请只回复：OK」）发往你在「接口设置」里填写的 AI 接口（或环境变量 `SANMING_AI_*` 指定的接口）；不点击不发送。API Key 只随该次请求由本机服务转发，不写盘、不写日志、不在错误信息或返回值中回显；勾选「记住到本机浏览器」时设置（含 API Key 明文）保存在本机浏览器 `localStorage`，取消勾选或点「清除已保存的设置」即删除。AI 接口返回的内容由该服务生成，不代表本页观点。
 8. **脚本口径提示会原样呈现**。晚子时、夏令时、真太阳时、立春分年、闰月规则等边界情况，以脚本返回的 `meta` / 提示 / `warn` 为准；页面不会替脚本另行解释。
 9. **神煞只作旁证，释义标明来源**。技能包古籍库（`assets/classics`）未收神煞专条，点击神煞看到的「作用」是现代通行释义整理，页面已标注「非古籍原文」；神煞只作辅助参考，不单独断吉凶，吉凶服从格局与用神（`references/bazi.md` §8）。释义避免恐吓与过度延伸（华盖、桃花、羊刃等均附「别过度延伸」提醒），宫位采用通行说法，仅帮助定位。
 10. **七项辅助信息是本页补算，不是脚本输出**。星座、命卦、星宿、胎元、身宫、命宫、胎息由 `supplement.py` 按通行口径独立补算（星座取公历日期段、命卦取三元立春年、星宿取二十七宿农历月日、胎元月干进一支进三、胎息日干五合日支六合、命宫/身宫取子平法），页面每格与依据处均标「本页按通行口径补算 · 脚本未输出 · 非古籍原文 · 不作断语」。这些项目流派不一（尤其命宫/身宫与紫微斗数的同名宫位不是同一体系、星宿有二十七/二十八宿异说、星座交界日可能差一天），仅作定位与参考，不参与格局/用神判定，不写入事实单。
-11. **双模式与密码边界**。全局模式是本页的完整工作台，密码只作本机界面锁（加盐 SHA-256 摘要，不加密数据、不替代系统账户、可用开发者工具绕过、忘记可清除重设、清除站点数据会丢失）；询问者对话模式不设密码、不显示技术盘面与梅花/六爻/古籍，也不提供任何 AI 断语或自动解读——页面本身没有调用任何大模型，只做事实转写与对话式收集。模式选择仅保存在内存，刷新重问。
+11. **双模式与密码边界**。全局模式是本页的完整工作台，密码只作本机界面锁（加盐 SHA-256 摘要，不加密数据、不替代系统账户、可用开发者工具绕过、忘记可清除重设、清除站点数据会丢失）；询问者对话模式不设密码、不显示技术盘面与梅花/六爻/古籍，也**不接入 AI**、不提供任何 AI 断语或自动解读。全局模式的「AI 解读」默认不显示任何内容，只有你点击生成时才调用你自己配置的 AI 接口（不配置则只可复制提示词包）。模式选择仅保存在内存，刷新重问。
 
 ---
 
@@ -158,8 +162,10 @@ python server.py --port 9000 --verbose
 
 ```text
 web/
-├─ server.py                 # 本地 HTTP 服务 + JSON API（标准库，约 600 行）
+├─ server.py                 # 本地 HTTP 服务 + JSON API（标准库，约 690 行）
 ├─ supplement.py             # 七项辅助信息补算（星座/命卦/星宿/胎元/身宫/命宫/胎息，纯标准库）
+├─ ai.py                     # AI 解读：提示词拼装、提示词包、OpenAI 兼容 / Anthropic 调用（约 690 行）
+├─ daming1566.py             # 《大明王朝1566》21 位角色性格卡（角色匹配环节素材）
 ├─ static/
 │  ├─ index.html             # 单页应用（模式门禁 + 四个视图 + 弹窗 + Toast）
 │  ├─ favicon.svg
@@ -169,6 +175,7 @@ web/
 │     ├─ mode.js             # 进入模式门禁、本地口令（SHA-256 摘要 + 纯 JS 回退）、模式切换
 │     ├─ util.js             # $、esc、toast、openModal、initSeg、fetch 缓存等
 │     ├─ chart.js            # 命盘：表单 → /api/chart、/api/factsheet；七格弹窗；询问者对话与纯文字摘要
+│     ├─ ai.js               # AI 解读卡片：接口设置、生成/停止、复制/下载、提示词包、测试连接
 │     ├─ meihua.js           # 梅花易数：五种起卦方式 → /api/meihua
 │     ├─ liuyao.js           # 六爻纳甲：六爻录入/模拟掷币 → /api/liuyao
 │     └─ classics.js         # 古籍典藏：引文筛选/搜索、资料来源、周易六十四卦
@@ -191,13 +198,17 @@ web/
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/health` | `{ok: true, skill: "sanming-hecan", version: "1.4.0"}` |
+| GET | `/api/health` | `{ok: true, skill: "sanming-hecan", version: "1.5.0"}` |
 | GET | `/api/meta` | 技能元信息：`name`、`version`、`repo`、`shichen[12]`、`trigrams[8]`、`meihuaCategories[18]`、`liuyaoCategories[21]` |
 | GET | `/api/classics` | 古籍资料：`quoteGroups`、`quoteSources`、`quoteNote`、`categoryExcerpts`、`keyExcerpts`、`zhouyi[64]` |
 | POST | `/api/chart` | 排盘（八字 + 紫微），返回 `{meta, bazi, ziwei, supplement}`；`supplement` 为七项页面补算 |
 | POST | `/api/factsheet` | 排盘事实单，请求体同 `/api/chart`（接受 `mode`），返回 `{markdown}`；不含七项补算 |
 | POST | `/api/meihua` | 梅花易数，返回 `{meihua, meta}` |
 | POST | `/api/liuyao` | 六爻纳甲，返回 `{liuyao, meta}` |
+| GET | `/api/ai/status` | AI 配置状态（**非敏感**）：`service`、`provider`、`baseUrl`、`model`、`hasKey`、`configured`、`maxTokens`、`timeout`、`providers`、`presets[9]`、`kinds[2]`、`hint`；**不含 API Key** |
+| POST | `/api/ai/prompt` | 生成「提示词包」（不调用任何 AI 接口）：请求体同 `/api/chart` + `kind`（`global` \| `character`）；返回 `{ok, kind, title, system, user, combined, suggestedMaxTokens, disclaimer, characterNote, factsheet}` |
+| POST | `/api/interpret` | AI 解读：请求体同 `/api/chart` + `kind` + `ai`（可选配置）；返回 `{ok, kind, title, text, provider, model, requestedModel, finishReason, truncated, usage, disclaimer, characterNote}` |
+| POST | `/api/ai/test` | 连通性测试：`{ai: {…}}`，只发一句「请只回复：OK」，不带出生信息；返回 `{ok, provider, model, reply, usage}` |
 
 ### POST `/api/chart` 与 `/api/factsheet` 请求体
 
@@ -221,7 +232,31 @@ web/
 | `deceasedYear` | 四位年份 1500–2500 | 空 | 已故年份（查表边界） |
 | `mode` | `auto` \| `developer` \| `querent` | `auto`（不传则不附加 `--mode`） | 解读模式：页面全局模式传 `developer`、询问者对话模式传 `querent`；仅影响 `meta.output_mode` 与提示，不改盘面 |
 
-`/api/chart` 额外返回 `supplement`：`{source:"page-supplement", available, label, disclaimer, order[7], items:{xingzuo, minggua, xingxiu, taiyuan, shengong, minggong, taixi}}`，每项含 `label/value/sub/basis/note`。补算异常时 `available:false` 并给降级说明，不影响其余盘面。
+`/api/chart` 额外返回 `supplement`：`{source:"page-supplement", available, label, disclaimer, order[7], items:{xingzuo, minggua, xingxiu, taiyuan, shengong, minggong, taixi}}`，每项含 `label/value/sub/basis/note`。补算异常时 `available:false` 并给降级说明，不影响其余盘面。星宿按八字输入的出生农历（`bazi.input.lunar`）起算，缺失时退回紫微安星农历；闰月按本月计并在 `note` 注明；若与紫微晚子时换日安星日不同，`note` 会说明差异。
+
+### AI 解读：`/api/interpret`、`/api/ai/prompt`、`/api/ai/test`
+
+`/api/interpret`、`/api/ai/prompt` 的请求体 = `/api/chart` 字段 + `kind`（`global` 全局命理解读 / `character` 《大明王朝1566》角色匹配；缺省 `global`）。事实单一律按开发者完整模式重新生成（与页面 `mode` 无关），再拼入页面补算七项；`kind=global` 另附 `assets/classics/quotes.json` 的 `quoteGroups.bazi/ziwei` 可引用原文清单，`kind=character` 附 `daming1566.py` 的 21 位角色设定卡。两类提示词都要求模型只输出 Markdown 正文、不得自行重算盘面、结尾附固定免责声明。
+
+`/api/interpret` 与 `/api/ai/test` 还接受可选的 `ai` 对象（优先级：请求体 `ai` > 环境变量 > 默认值；`/api/ai/prompt` 不需要 `ai`，不会发起任何外网请求）：
+
+| 字段 | 类型 / 取值 | 默认 | 说明 |
+|---|---|---|---|
+| `provider` | `openai` \| `anthropic`（`openai-compatible` 等别名归一为 `openai`） | `openai`（或 `SANMING_AI_PROVIDER`） | `openai` = OpenAI 兼容 `{base}/chat/completions`；`anthropic` = Anthropic `{base}/v1/messages`（原始 HTTP，`anthropic-version: 2026-10-21`） |
+| `baseUrl` | http(s) URL ≤ 500，不含空白/用户名密码 | `https://api.openai.com/v1` / `https://api.anthropic.com` | 可填到 `/v1` 或完整端点（自动补全路径、去尾部 `/`） |
+| `model` | ≤ 120 字符 | 按 Base URL 主机匹配预设（如 `api.deepseek.com` → `deepseek-chat`、`api.moonshot.cn` → `moonshot-v1-8k`），否则 `gpt-4o-mini` / `claude-opus-5-5` | 模型名 |
+| `apiKey` | ≤ 500 字符，不含空白 | 空（或 `SANMING_AI_API_KEY`） | Anthropic 必填；OpenAI 兼容接口若 Base URL 为本机回环地址（如 Ollama）可留空，否则必填 |
+| `maxTokens` | 64–16384 | openai 兼容 4096；anthropic 16000 | 非流式输出上限；`claude-opus-5-5` 默认启用自适应思考，思考 token 也计入上限，故留足空间 |
+| `timeout` | 10–600 秒 | openai 兼容 180；anthropic 300 | 单次请求超时 |
+
+环境变量：`SANMING_AI_PROVIDER`、`SANMING_AI_BASE_URL`、`SANMING_AI_API_KEY`、`SANMING_AI_MODEL`、`SANMING_AI_MAX_TOKENS`、`SANMING_AI_TIMEOUT`。页面预设 9 个（DeepSeek、OpenAI、Moonshot Kimi、智谱 GLM、通义千问、OpenRouter、Ollama、Anthropic Claude、自定义），只含公开接口地址与示例模型名。
+
+调用细节：
+
+- **OpenAI 兼容**：请求体 `{model, messages:[system, user], max_tokens, stream:false}`，`Authorization: Bearer <key>`（有 Key 时）；若接口返回 400 且错误详情同时提到 `max_tokens` 与 `max_completion_tokens`（如 o 系列推理模型），自动改用 `max_completion_tokens` 重试一次。
+- **Anthropic**：请求体 `{model, max_tokens, system, messages:[{role:"user", content}], fallbacks:"default"}`，请求头 `x-api-key`、`anthropic-version: 2026-10-21`、`anthropic-beta: server-side-fallback-2026-07-01`（服务端拒答回退，不需要客户端维护模型列表）；若接口返回 400 且错误详情提到 `fallback` 或 `anthropic-beta`（如兼容代理不支持），自动去掉 `fallbacks` 与该 beta 头重试一次。`stop_reason: "refusal"` 视为接口拒答（502）；`stop_reason: "max_tokens"` 标记 `truncated: true`。只取 `text` 块，忽略 `thinking` 块。
+- **错误脱敏**：HTTP 错误只取响应体里的 `error.message` / `msg` 等短说明（截断 180 字），把其中出现的 API Key 替换为 `***` 后再拼进错误消息；API Key 不写盘、不写日志、不出现在任何返回值中。
+- `/api/ai/test`：Anthropic 用 `max(cfg.maxTokens, 2048)`（给自适应思考留空间），OpenAI 兼容用 `min(cfg.maxTokens, 64)`；只发「请只回复：OK」，不带出生信息，返回的 `reply` 折叠空白后截 80 字。
 
 ### POST `/api/meihua` 请求体
 
@@ -251,12 +286,13 @@ web/
 
 ### 状态码与限制
 
-- `400`：请求体不是合法 JSON、字段缺失 / 取值非法（返回具体原因）。
+- `400`：请求体不是合法 JSON、字段缺失 / 取值非法，或 AI 配置不完整 / 不合法（如未知 provider、非 http(s) Base URL、缺 API Key、`kind` 非法；返回具体原因）。
 - `404`：未知路径或对未注册路径使用的方法（如 `GET /api/chart`）。
 - `413`：请求体超过 2 MB。
 - `422`：上游 `sanming.py` 执行失败（脚本报错信息会被整理后返回）。
 - `500`：服务内部错误；加 `--verbose` 可在终端看到堆栈。
-- 子进程超时 90 秒；脚本以 `python -X utf8 scripts/sanming.py …`、`PYTHONUTF8=1`、`cwd=web/` 运行，Windows 下不弹控制台窗口。
+- `502`：AI 接口调用失败（认证失败、限流、超时、返回格式异常、模型拒答 `refusal` 等；错误消息已脱敏，不回显 API Key）。
+- 子进程超时 90 秒；脚本以 `python -X utf8 scripts/sanming.py …`、`PYTHONUTF8=1`、`cwd=web/` 运行，Windows 下不弹控制台窗口。AI 请求为**非流式**，单次超时默认 180 秒（OpenAI 兼容）/ 300 秒（Anthropic），可调 10–600 秒；`/api/interpret` 会先跑两次排盘子进程（事实单 + 补算），再调用 AI 接口。
 
 ---
 
@@ -270,7 +306,7 @@ python -X utf8 tools/smoke_api.py                 # 默认 http://127.0.0.1:8765
 python -X utf8 tools/smoke_api.py http://127.0.0.1:9000
 ```
 
-脚本逐项打印 `[PASS]` / `[FAIL]`，覆盖：静态资源（含 `mode.js`）与路径穿越防护、`/api/health`、`/api/meta`、`/api/classics`、命盘基本盘 / 农历 / 时辰 / 真太阳时 / 各高级口径 / 晚子时 / 闰月 / 错误输入、**七项补算（5 组场景值与声明、立春前按立春年推命卦、闰月星宿注明）**、**`mode` 参数（developer / querent / auto / 非法 400、不改盘面、仍带补算）**、`/api/factsheet`（含 `mode` 可用、不写入补算）、梅花五种方式与全部 18 类别、六爻静卦 / 全动 / 全部 21 类别 / 错误输入，以及 JSON 协议层错误。全部通过时以 `ALL PASS` 结束，否则退出码为 1。
+脚本逐项打印 `[PASS]` / `[FAIL]`，覆盖：静态资源（含 `mode.js`、`ai.js`）与路径穿越防护、`/api/health`、`/api/meta`、`/api/classics`、命盘基本盘 / 农历 / 时辰 / 真太阳时 / 各高级口径 / 晚子时 / 闰月 / 错误输入、**七项补算（5 组场景值与声明、立春前按立春年推命卦、闰月星宿注明）**、**`mode` 参数（developer / querent / auto / 非法 400、不改盘面、仍带补算）**、`/api/factsheet`（含 `mode` 可用、不写入补算）、**AI 解读（`/api/ai/status` 非敏感字段与预设、`/api/ai/prompt` 全局 / 角色两类提示词包、非法 `kind` / 非 JSON / 非法 `provider` / 非 http(s) Base URL / 含空白 API Key 等 400；不发起任何外网请求）**、梅花五种方式与全部 18 类别、六爻静卦 / 全动 / 全部 21 类别 / 错误输入，以及 JSON 协议层错误。全部通过时以 `ALL PASS` 结束，否则退出码为 1。
 
 ---
 
@@ -281,7 +317,12 @@ python -X utf8 tools/smoke_api.py http://127.0.0.1:9000
 - **页面操作后提示 422**：这是上游脚本返回的错误（例如输入超出脚本允许范围），按提示修正输入即可；需要细节时用 `--verbose` 启动查看。
 - **为什么结果和别处排的不一样**：所有口径（晚子时、真太阳时、夏令时、立春分年、闰月、四化表）都以本技能脚本的设置为准；页面上切换的选项会原样传给脚本，`meta` 中也会体现。
 - **切换明暗主题**：右上角按钮切换，选择保存在浏览器 `localStorage`（键 `sm-theme`），不涉及排盘数据。
-- **忘记全局模式密码 / 密码能保护隐私吗**：在校验页点「忘记密码？清除本地密码重设」即可重设，没有次数锁定。它只是本机界面锁（加盐 SHA-256 摘要存 `localStorage`），不加密数据、不替代系统账户，也不能阻止他人用开发者工具或直接调用本机 API；清除浏览器站点数据会一并清除。隐私的根本保障是服务只监听 `127.0.0.1` 且不访问外网。
+- **忘记全局模式密码 / 密码能保护隐私吗**：在校验页点「忘记密码？清除本地密码重设」即可重设，没有次数锁定。它只是本机界面锁（加盐 SHA-256 摘要存 `localStorage`），不加密数据、不替代系统账户，也不能阻止他人用开发者工具或直接调用本机 API；清除浏览器站点数据会一并清除。隐私的根本保障是服务只监听 `127.0.0.1`，且只有你主动点击生成/测试时才会把排盘事实单发往你自己填写的 AI 接口（详见下一条）。
 - **刷新后为什么又问模式**：模式选择只在内存里（刷新重问），这样共用电脑时不会自动停在全局模式；全局密码摘要会保留，重新进入全局仍需输入密码。
 - **七项辅助信息为什么和别处不同 / 算不算断语**：它们由 `supplement.py` 按通行口径补算，流派不一（命宫/身宫有中气过宫等异说、星宿有二十七/二十八宿差别、星座交界日可能差一天），仅作定位参考，不参与格局/用神判断，也不是古籍原文或吉凶断语。
-- **询问者对话模式是 AI 在回答吗**：不是。页面没有接入任何大模型，只做逐步问答收集与脚本事实的纯文字转写，不生成吉凶断语、初判或结论。
+- **询问者对话模式是 AI 在回答吗**：不是。询问者模式不接入 AI（没有 AI 解读卡片），只做逐步问答收集与脚本事实的纯文字转写，不生成吉凶断语、初判或结论。AI 解读只在全局模式的命盘结果下方、由你点击按钮触发。
+- **AI 解读会把我的出生信息发到哪里？** 只有你在全局模式点击「生成全局命理解读 / 角色匹配」时，排盘事实单（由本机脚本生成，含出生信息与盘面事实）才会经本机服务发往你在「接口设置」里填写的 AI 接口（或环境变量 `SANMING_AI_*` 指定的接口）；不点不发。点「测试连接」只发一句「请只回复：OK」，不带出生信息。点「提示词包」只在本机生成文字，不发起任何网络请求。
+- **不填 API Key 能用吗？** 可以。不配置接口时仍可用「提示词包 · 全局解读 / 角色匹配」，把同一套系统指令、排盘事实单与输出结构粘贴给 Cherry Studio、Claude、ChatGPT 等任意 AI。OpenAI 兼容接口若填本机地址（如 Ollama `http://127.0.0.1:11434/v1`）可留空 Key；Anthropic 接口必须填 Key。
+- **Anthropic 接口的 `anthropic-beta` / `fallbacks` 是什么？** 调用 Anthropic `/v1/messages` 时本页默认带 `anthropic-beta: server-side-fallback-2026-07-01` 与 `fallbacks: "default"`，由接口在安全策略拒答时自动回退到默认回退模型；若该接口（如兼容代理）不支持此字段并返回 400，本页会自动去掉它重试一次。若模型仍拒答（`stop_reason: "refusal"`）或输出被 `max_tokens` 截断，卡片会给出对应提示（可调大「输出上限」或换模型）。
+- **API Key 存在哪里？** 默认不存：只在点击生成/测试时随该次请求由本机服务转发，不写盘、不写日志、不在错误或返回值中回显。只有你勾选「接口设置 → 记住到本机浏览器」才会连同其它设置存入本机浏览器 `localStorage["sm-ai-settings"]`（明文）；取消勾选或点「清除已保存的设置」即删除。
+- **AI 解读和别处算命软件有什么不同？** 提示词强制模型以《排盘事实单》与《页面补算》为唯一数据来源，不得自行重算或编造盘面；引用古籍只能引用随提示词提供的原文清单；不同体系冲突要直说；不做宿命论断言、不给医疗/法律/投资等确定性指令；结尾必须附固定免责声明。但 AI 输出仍由第三方模型生成，可能出现幻觉，请自行核对盘面事实。

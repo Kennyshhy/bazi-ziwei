@@ -45,15 +45,18 @@ export async function getJSON(url) {
   return readJson(res);
 }
 
-export async function postJSON(url, body) {
+export async function postJSON(url, body, options = {}) {
   let res;
   try {
     res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(body || {}),
+      signal: options.signal,
     });
   } catch (err) {
+    // 主动取消（AbortController）要原样抛给调用方，不能当成「连不上本地服务」
+    if (err && err.name === "AbortError") throw err;
     throw new Error("无法连接本地服务，请确认 server.py 仍在运行");
   }
   return readJson(res);

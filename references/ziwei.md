@@ -1,6 +1,6 @@
 # 紫微斗数（三合派通行口径）解读规则
 
-配套脚本：`scripts/sanming.py ziwei` / `all`（核心 `lib/ziwei_core.py`，独立实现，纯标准库）。排盘算法以《紫微斗数全书》通行规则与 iztro（MIT）公开实现交叉核对；**未复制 Renhuai123/ziwei-2.0 的代码或提示词**（该仓库未附许可证），仅对其需求与缺陷做了审计（见第 11 节）。
+配套脚本：`scripts/sanming.py ziwei` / `all`（核心 `lib/ziwei_core.py`，独立实现，纯标准库）。排盘算法以《紫微斗数全书》通行规则与 iztro（MIT）公开实现交叉核对，并与 DestinyLinker/MingLi-Bench（MIT）32 例预排盘对照（见第 12 节）；**未复制 Renhuai123/ziwei-2.0 的代码或提示词**（该仓库未附许可证），仅对其需求与缺陷做了审计（见第 11 节）。
 
 ## 1. 口径（输出时必须写明）
 
@@ -48,7 +48,7 @@
 | 七杀 | 将星、果决、孤克、开创 | 执行/创业/军警；冲动、孤独感 |
 | 破军 | 变动、开创、破坏、先破后立 | 变革/技术/销售；不稳定、耗损 |
 
-**庙旺表**：脚本按通行表输出（庙/旺/得/利/平/不/陷）；同一星在不同宫位亮度不同，亮度影响“能否发挥、是否辛苦”，不改变基本象意。**经典异文**：七杀在酉，iztro 2.5.0 返回“庙”，iztro 最新源码表为“旺”，本包采用“旺”；若结论高度依赖该亮度，应说明。
+**庙旺表**：脚本按通行表输出（庙/旺/得/利/平/不/陷）；同一星在不同宫位亮度不同，亮度影响“能否发挥、是否辛苦”，不改变基本象意。**经典异文（旧版 iztro 与本包不同，最新 iztro 源码与本包一致）**：太阳在酉（旧版“陷”/本包“平”）、太阴在酉（“不”/“旺”）、七杀在酉（“庙”/“旺”）；若结论高度依赖这些亮度，应说明。详见第 12 节。
 
 ## 4. 四化与叠宫
 
@@ -86,7 +86,7 @@
 
 ## 7. 大限、流年、小限
 
-- **大限**：阳男阴女顺行，阴男阳女逆行；从命宫起，虚岁五行局数起运，每宫十年。脚本 `daxian` 附在各宫；`current.current_daxian` 为分析年所在大限（虚岁）。
+- **大限**：阳男阴女顺行，阴男阳女逆行；从命宫起，虚岁五行局数起运，每宫十年。脚本 `daxian` 附在各宫（`[起, 止]` 虚岁区间），`daxian_order` 自 **1** 起（第 1 限…第 12 限，按行运先后排序，可与 `daxian` 区间一一对应）；`current.current_daxian` 为分析年所在大限（虚岁）。
 - **流年命宫**：以流年地支所在宫为流年命宫（如 2026 丙午，午宫）；流年四化以流年天干起，落本命宫位。脚本 `current.liunian` 给出。
 - **叠宫**：流年命宫叠本命某宫 / 大限命宫叠本命某宫，激活该宫议题；再叠四化、煞忌。不要只看“流年化忌”一个点。
 - **小限**：男顺女逆，起宫按年支三合（寅午戌起辰、申子辰起戌、巳酉丑起未、亥卯未起丑）；本包 `xiaoxian_ages` 列出虚岁落宫，小限为辅助。
@@ -114,11 +114,13 @@
 
 ## 10. 脚本字段速查
 
-- `lunar`：`lunar_year/month/day/is_leap/month_for_an/hour_index`；`year_boundary.year_ganzhi`。
+- `birth`：`solar_date_input/hour/minute/gender/normalized_solar_date/late_rat_forward/late_zi_forward`（`late_zi_forward` 记录是否启用晚子时换日安星；`late_rat_forward` 记录本次是否实际因晚子时进日）。
+- `lunar`：`lunar_year/month/day/is_leap/month_for_an/hour_index/fix_leap`；`year_boundary.year_ganzhi`（`fix_leap` 记录闰月是否按前十五作本月处理）。
 - `ming_gong/shen_gong`：地支、干支、宫位索引；`wuxing_ju`；`ziwei_position`；`ming_zhu/shen_zhu`；`laiyin_gong`。
-- `palaces[]`：`name/ganzhi/pos/is_ming/is_body/is_current_daxian/daxian/xiaoxian_ages/stars[]`；`stars[]` 含 `name/kind(main|lucky|sha|adjective)/pos/brightness/sihua`。
+- `palaces[]`：`name/ganzhi/pos/is_ming/is_body/is_current_daxian/daxian/daxian_order/xiaoxian_ages/stars[]`；`daxian` 为 `[起, 止]` 虚岁区间，`daxian_order` 自 1 起；`stars[]` 含 `name/kind(main|lucky|sha|adjective)/pos/brightness/sihua`。
 - `current`：`nominal_age/current_daxian/daxian_sihua/liunian{year,ganzhi,minggong_palace,sihua}`。
 - `patterns[]`、`summary.palaces[]`。
+- 输入校验：`build_chart` 对非法 `gender`（仅 `male`/`female`）、`hour`（0–23 整数）、`minute`（0–59 整数）、`year_boundary`（仅 `lunar`/`lichun`）、`sihua_variant`（仅 `standard`/`geng-tong-ke`）直接抛 `ValueError`；`year_boundary="lichun"` 必须同时给出合法 `year_pillar`（年干年支）；`get_sihua` 对未知口径/天干抛 `ValueError`，不再静默回退。
 
 ## 11. 对 Renhuai123/ziwei-2.0 的审计与本包修正
 
@@ -136,3 +138,20 @@
 | 流年命宫、大限虚岁未完整呈现 | 运势层缺失 | 按虚岁大限、流年地支宫、大限/流年四化落宫输出 |
 
 **对照验证**：10 组不同日期/时辰/性别（含晚子时、春节前后、闰月附近），与 iztro 2.5.0 对照命宫/身宫/五行局/十四主星/十四辅星/四化/庙旺/38 杂曜/大限宫位及干支；除“七杀在酉”亮度版本异文（见第 3 节）外全部一致，该异文已在测试中单列放行。
+
+## 12. MingLi-Bench 32 例预排盘对照与排盘代码清理
+
+[DestinyLinker/MingLi-Bench](https://github.com/DestinyLinker/MingLi-Bench)（MIT，快照 `b743328`）的 `data/fortune_api_results.json` 收录了由 iztro 预排的紫微命盘。本包从中抽取 32 组命例（含 23:xx 晚子时、立春—春节区间、闰月、男女顺逆等），只保留事实字段（星曜、宫位、大限、小限、四化、农历等），存为 `tests/fixtures/mingli_bench_ziwei_32.json`（见 `NOTICE.md` §2.4），并在 `tests/test_sanming.py::ZiweiTests.test_against_mingli_bench_32_cases` 中逐项核对：
+
+- **核对项**：命宫/身宫地支、五行局、命主/身主、农历（年/月/日/闰月）、十二宫宫名/宫干/是否身宫、大限区间、小限虚岁、十四主星（含亮度、四化）、十四辅星（含亮度、四化）、38 杂曜。
+- **已知差异（均在测试中登记放行）**：
+  1. **旧版 iztro 亮度异文 3 种、32 例中累计命中 10 处**：太阳在酉（旧版“陷”/本包“平”，2 处，含 case_31）、太阴在酉（“不”/“旺”，6 处）、七杀在酉（“庙”/“旺”，2 处）。最新 iztro 源码与本包一致；若结论高度依赖这些亮度，应说明。
+  2. **晚子时 23:xx（2 例）**：iztro 的 `rawDates` 仍显示当日农历，本包按通行“晚子时换日”把安星农历日进一（`lunar.lunar_day` 与 `birth.normalized_solar_date` 同步反映，`birth.late_zi_forward` 记录该口径）。
+  3. **case_31（1988-02-15，立春后春节前）**：该数据四化按丁卯年、杂曜却按戊辰年，前后不一致；本包统一按农历丁卯年取四化与杂曜（`year_boundary.year_ganzhi == "丁卯"`），该例只跳过杂曜比对，其余字段照常核对。
+  4. **译名**：数据中的“蜚蠊”即《全书》通行“蜚廉”，本包统一用“蜚廉”；“交友/仆役”等宫名译名差异对应同一宫。
+- **随对照做出的排盘代码清理**：
+  - `build_chart` 增加输入校验（见第 10 节）：非法性别/时分/分年/四化口径、立春分年缺 `year_pillar` 均直接 `ValueError`，不再静默按别的口径计算；`get_sihua` 对未知口径/天干同样报错。
+  - 删除死代码与冗余：未用常量 `PALACE_NAMES_OLD`、冗余的 `adj_set`、未用的 `ln_sihua`；杂曜 `star_meta` 直接写入 `brightness: ""`。
+  - `紫府会照` 的格局条件简化为 `{"紫微","天府"} <= 三方四正主星`（去掉恒真的前导判断，行为不变）；小限年龄列表直接取整表输出（去掉原 `[:12]` 截断）。
+  - 输出补充 `lunar.fix_leap` 与 `birth.late_zi_forward`（第 10 节）；`daxian_order` 改为自 1 起（第 7 节），与页面「第 N 限」一致。
+  - `sanming.py` 的 `meta.conventions` 同步说明：`--deceased-year` 仅作用于八字流年（只列到该年），紫微流年按分析日期推算、不随截断；`late_zi` 写明「23:00-24:00 晚子时换日安星（通行）」。

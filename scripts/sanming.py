@@ -33,7 +33,7 @@ import ziwei_core as zw  # noqa: E402
 import meihua_core as mh  # noqa: E402
 import liuyao_core as ly  # noqa: E402
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 ZHI = "子丑寅卯辰巳午未申酉戌亥"
 SHICHEN_MID = {"子": 0, "丑": 2, "寅": 4, "卯": 6, "辰": 8, "巳": 10,
                "午": 12, "未": 14, "申": 16, "酉": 18, "戌": 20, "亥": 22}
@@ -391,13 +391,17 @@ def cmd_ziwei(args, parser):
 
 
 def ziwei_conventions(args):
+    variant = getattr(args, "sihua_variant", "standard")
+    sihua_text = ("四化用通行表（庚阳武阴同）" if variant == "standard"
+                  else "四化用庚干异说表（庚阳武同阴）")
     return {
         "ziwei_year_boundary": "农历正月初一分年（通行三合派）" if args.ziwei_year == "lunar" else "立春分年",
         "leap_month_rule": "闰月前十五日作本月、十六日起作下月（fix）" if args.leap_rule == "fix" else "闰月通作本月（same）",
         "late_zi": "23:00-24:00 晚子时换日安星（通行）",
-        "school": "三合派通行口径；十四主星、十四辅星、三十八杂曜；四化用通行表",
-        "sihua_variant": getattr(args, "sihua_variant", "standard"),
+        "school": "三合派通行口径；十四主星、十四辅星、三十八杂曜；" + sihua_text,
+        "sihua_variant": variant,
         "flying_sihua": "附宫干飞化/自化客观层（飞星派参看）；未穷尽钦天四化与中州派全部口诀",
+        "deceased_year": "仅作用于八字流年（只列到该年）；紫微流年按分析日期推算，不随截断",
     }
 
 
@@ -677,7 +681,7 @@ def build_parser():
                        help="夏令时口径：auto=默认按当时钟表时间自动减1小时（中国1986–1991）；standard=已换算标准时间不减；clock=同auto，兼容旧版")
         p.add_argument("--dst-clock", action="store_true", help="[兼容旧参数] 等同于 --dst-policy clock：夏令时钟表时间减1小时")
         p.add_argument("--now", help="分析日期 YYYY-MM-DD（默认当前北京时间日期）")
-        p.add_argument("--deceased-year", type=int, help="已故年份：流年只列到该年")
+        p.add_argument("--deceased-year", type=int, help="已故年份：仅八字流年只列到该年（紫微流年不截断）")
         p.add_argument("--ziwei-year", choices=["lunar", "lichun"], default="lunar",
                        help="紫微分年：lunar=农历正月初一（默认，通行三合派）；lichun=立春")
         p.add_argument("--leap-rule", choices=["fix", "same"], default="fix",

@@ -141,9 +141,89 @@ class ZiweiTests(unittest.TestCase):
                     mine_m = sorted([s["name"], s["brightness"], s["sihua"] or ""] for s in p["stars"] if s["kind"] in ("lucky", "sha"))
                     ref_m = sorted([s[0], s[1], s[2]] for s in rp["minor"])
                     self.assertEqual(mine_m, ref_m, msg="minor mismatch %s" % p["name"])
-                    mine_a = sorted({"蜚廉": "蜚蠊"}.get(s["name"], s["name"]) for s in p["stars"] if s["kind"] == "adjective")
-                    ref_a = sorted({"蜚廉": "蜚蠊"}.get(n, n) for n in rp["adj"])
+                    mine_a = sorted(s["name"] for s in p["stars"] if s["kind"] == "adjective")
+                    ref_a = sorted(rp["adj"])
                     self.assertEqual(mine_a, ref_a, msg="adj mismatch %s" % p["name"])
+
+    def test_against_mingli_bench_32_cases(self):
+        """MingLi-Bench（MIT）预排盘对照：32 组真实命例。
+
+        - 命宫/身宫/五行局/命主身主/宫干支/大限/小限/主星辅星/四化/杂曜 全部核对。
+        - 已知且经核实的旧版 iztro 差异（最新 iztro main 与本包一致）：
+          ① 酉宫亮度异文：太阳 陷/平、太阴 不/旺、七杀 庙/旺（前为旧版 iztro，后为本包）；
+          ② 晚子时 23:xx 两例：旧版 iztro rawDates 仍显示当日农历，本包按通行“晚子时换日”；
+          ③ case_31（1988-02-15，立春后春节前）：该数据四化用丁卯年而杂曜用戊辰年，
+             本包统一按农历丁卯年取安星；此处不比对杂曜，其余字段照常核对。
+        """
+        ref = json.loads((ROOT / "tests" / "fixtures" / "mingli_bench_ziwei_32.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(ref["cases"]), 32)
+        allowed_brightness = {
+            ("太阳", "酉"): ("陷", "平"),
+            ("太阴", "酉"): ("不", "旺"),
+            ("七杀", "酉"): ("庙", "旺"),
+        }
+        adj_skip = {"case_31"}
+        allowed_brightness_hits = 0
+        for case in ref["cases"]:
+            cid = case["case_id"]
+            inp = case["input"]
+            y, m, d = map(int, inp["solar"].split("-"))
+            chart = zw.build_chart(date(y, m, d), inp["hour"], inp["minute"], inp["gender"], now_year=2026)
+            with self.subTest(case=cid):
+                self.assertEqual(chart["ming_gong"]["branch"], case["ming_branch"])
+                self.assertEqual(chart["shen_gong"]["branch"], case["shen_branch"])
+                self.assertEqual(chart["wuxing_ju"]["name"], case["wuxing_ju"])
+                self.assertEqual(chart["ming_zhu"], case["ming_zhu"])
+                self.assertEqual(chart["shen_zhu"], case["shen_zhu"])
+                # 晚子时换日后农历日加一；其余日期直接相等
+                lu = chart["lunar"]
+                exp_day = case["lunar"]["day"] + (1 if inp["hour"] == 23 else 0)
+                self.assertEqual(lu["lunar_year"], case["lunar"]["year"])
+                self.assertEqual(lu["lunar_month"], case["lunar"]["month"])
+                self.assertEqual(lu["lunar_day"], exp_day)
+                self.assertEqual(lu["is_leap"], case["lunar"]["is_leap"])
+                by_branch = {p["branch"]: p for p in chart["palaces"]}
+                self.assertEqual(len(by_branch), 12)
+                for rp in case["palaces"]:
+                    br = rp["branch"]
+                    p = by_branch[br]
+                    self.assertEqual(p["name"], rp["name"], msg="palace name %s" % br)
+                    self.assertEqual(p["stem"], rp["stem"], msg="palace stem %s" % br)
+                    self.assertEqual(bool(p["is_body"]), rp["is_body"], msg="is_body %s" % br)
+                    self.assertEqual(p["daxian"], rp["daxian"], msg="daxian %s" % br)
+                    self.assertEqual(p["xiaoxian_ages"], rp["xiaoxian_ages"], msg="xiaoxian %s" % br)
+                    mine_major = sorted([s["name"], s["brightness"] or "", s["sihua"] or ""]
+                                        for s in p["stars"] if s["kind"] == "main")
+                    ref_major = sorted(rp["major"])
+                    self.assertEqual(len(mine_major), len(ref_major), msg="major count %s" % br)
+                    for ms, rs in zip(mine_major, ref_major):
+                        self.assertEqual(ms[0], rs[0], msg="major name %s %s" % (br, ms))
+                        self.assertEqual(ms[2], rs[2], msg="major sihua %s %s" % (br, ms))
+                        if ms[1] != rs[1]:
+                            key = (ms[0], br)
+                            self.assertIn(key, allowed_brightness, msg="major brightness %s %s: %s vs %s" % (br, ms[0], ms[1], rs[1]))
+                            self.assertEqual((rs[1], ms[1]), allowed_brightness[key])
+                            allowed_brightness_hits += 1
+                    mine_minor = sorted([s["name"], s["brightness"] or "", s["sihua"] or ""]
+                                        for s in p["stars"] if s["kind"] in ("lucky", "sha"))
+                    ref_minor = sorted(rp["minor"])
+                    self.assertEqual(len(mine_minor), len(ref_minor), msg="minor count %s" % br)
+                    for ms, rs in zip(mine_minor, ref_minor):
+                        self.assertEqual(ms[0], rs[0], msg="minor name %s %s" % (br, ms))
+                        self.assertEqual(ms[2], rs[2], msg="minor sihua %s %s" % (br, ms))
+                        if ms[1] != rs[1]:
+                            key = (ms[0], br)
+                            self.assertIn(key, allowed_brightness, msg="minor brightness %s %s: %s vs %s" % (br, ms[0], ms[1], rs[1]))
+                            self.assertEqual((rs[1], ms[1]), allowed_brightness[key])
+                            allowed_brightness_hits += 1
+                    if cid not in adj_skip:
+                        mine_adj = sorted(s["name"] for s in p["stars"] if s["kind"] == "adjective")
+                        self.assertEqual(mine_adj, sorted(rp["adjective"]), msg="adj %s" % br)
+                if cid == "case_31":
+                    # 本包按农历丁卯年统一取杂曜（四化同为丁卯），与 iztro 数据的戊辰杂曜不同
+                    self.assertEqual(chart["year_boundary"]["year_ganzhi"], "丁卯")
+        # 32 例共 10 处旧版亮度异文（太阳@酉 1 + 太阴@酉 6 + 七杀@酉 2 + case_31 1 处 太阳@酉）
+        self.assertEqual(allowed_brightness_hits, 10)
 
     def test_sample_chart(self):
         c = zw.build_chart(date(1990, 5, 15), 12, 0, "male", now_year=2026)
@@ -187,6 +267,42 @@ class ZiweiTests(unittest.TestCase):
         self.assertTrue(c["birth"]["late_rat_forward"])
         self.assertEqual(c["birth"]["normalized_solar_date"], "1995-02-24")
         self.assertEqual(c["lunar"]["hour_index"], 0)
+
+    def test_input_validation_and_exposed_conventions(self):
+        d = date(1990, 5, 15)
+        c = zw.build_chart(d, 12, 0, "male", now_year=2026)
+        self.assertTrue(c["lunar"]["fix_leap"])
+        self.assertTrue(c["birth"]["late_zi_forward"])
+        c2 = zw.build_chart(d, 12, 0, "male", now_year=2026, fix_leap=False, late_zi_forward=False)
+        self.assertFalse(c2["lunar"]["fix_leap"])
+        self.assertFalse(c2["birth"]["late_zi_forward"])
+        # 大限序号 1 起算（第 1 限 … 第 12 限），与大限区间一一对应
+        by_order = sorted(c["palaces"], key=lambda p: p["daxian_order"])
+        self.assertEqual([p["daxian_order"] for p in by_order], list(range(1, 13)))
+        ju = c["wuxing_ju"]["number"]
+        self.assertEqual(by_order[0]["daxian"], [ju, ju + 9])
+        self.assertEqual(by_order[1]["daxian"][0], ju + 10)
+        self.assertEqual(by_order[-1]["daxian"][0], ju + 110)
+        # 非法输入必须显式报错，而不是静默按别的口径计算
+        bad_cases = (
+            {"year_boundary": "bogus"},
+            {"year_boundary": "lichun"},  # 立春分年却没给 year_pillar
+            {"gender": "other"},
+            {"hour": 24},
+            {"minute": 60},
+            {"year_boundary": "lichun", "year_pillar": ("甲", "X")},
+            {"sihua_variant": "bogus"},
+        )
+        for extra in bad_cases:
+            with self.subTest(extra=extra):
+                kw = {"solar_date": d, "hour": 12, "minute": 0, "gender": "male"}
+                kw.update(extra)
+                with self.assertRaises(ValueError):
+                    zw.build_chart(**kw)
+        with self.assertRaises(ValueError):
+            zw.get_sihua("甲", "bogus")
+        with self.assertRaises(ValueError):
+            zw.get_sihua("X")
 
     def test_format_text_serializable(self):
         c = zw.build_chart(date(1990, 5, 15), 12, 0, "male", now_year=2026)

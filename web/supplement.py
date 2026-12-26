@@ -9,7 +9,8 @@ factsheet，不参与格局/用神判断，也不作任何吉凶断语。
 口径参考（均按通行口径整理，非古籍原文）：
 - 星座：西占太阳星座的公历日期段（交界日可能因年份/时区差一天）。
 - 命卦：三元命卦（八宅），立春分年、按性别起数；五数男寄坤、女寄艮。
-- 星宿：二十七宿本命宿（不含牛宿），以农历月日起宿循环；闰月按本月计。
+- 星宿：二十七宿本命宿（不含牛宿），以出生农历月日起宿循环；优先取八字输入的
+  出生农历（bazi.input.lunar），缺失时退回紫微盘的农历月日；闰月按本月计。
 - 胎元：月柱天干进一位、地支进三位。
 - 胎息：日干五合、日支六合。
 - 命宫 / 身宫：子平法，以月支、时支序数（寅=1）相加取宫支，再以五虎遁起宫干。
@@ -102,6 +103,27 @@ def _cn_day(d):
     if d < 30:
         return "廿" + CN_NUM[d - 20]
     return "三十"
+
+
+CN_MONTH_MAP = {name: i + 1 for i, name in enumerate(CN_MONTH)}
+CN_DAY_MAP = {_cn_day(d): d for d in range(1, 31)}
+LUNAR_TEXT_RE = re.compile(r"^(\d{4})年(闰)?(.+?)月(.+)$")
+
+
+def _lunar_from_bazi(chart):
+    """从 bazi.input.lunar（形如 1990年九月廿九 / 2020年闰四月初一）解析出生农历。
+
+    返回 (month, day, is_leap, 原文) 或 None。
+    """
+    raw = str(((chart.get("bazi") or {}).get("input") or {}).get("lunar") or "").strip()
+    m = LUNAR_TEXT_RE.match(raw)
+    if not m:
+        return None
+    mo = CN_MONTH_MAP.get(m.group(3))
+    day = CN_DAY_MAP.get(m.group(4))
+    if mo is None or day is None:
+        return None
+    return mo, day, bool(m.group(2)), raw
 
 
 def _parse_date(text):
@@ -213,14 +235,18 @@ def _minggua(chart):
 
 
 def _xingxiu(chart):
-    lunar = (chart.get("ziwei") or {}).get("lunar") or {}
-    mo = lunar.get("lunar_month")
-    day = lunar.get("lunar_day")
-    is_leap = bool(lunar.get("is_leap"))
-    try:
-        mo_i, day_i = int(mo), int(day)
-    except (TypeError, ValueError):
-        return _item("星宿", "—", note="脚本未返回农历月日，无法推算本命宿。")
+    ziwei_lunar = (chart.get("ziwei") or {}).get("lunar") or {}
+    birth = _lunar_from_bazi(chart)
+    if birth:
+        mo_i, day_i, is_leap, raw_lunar = birth
+        basis_src = f"按八字输入的出生农历 {raw_lunar}"
+    else:
+        try:
+            mo_i, day_i = int(ziwei_lunar.get("lunar_month")), int(ziwei_lunar.get("lunar_day"))
+        except (TypeError, ValueError):
+            return _item("星宿", "—", note="脚本未返回出生农历月日，无法推算本命宿。")
+        is_leap = bool(ziwei_lunar.get("is_leap"))
+        basis_src = "按紫微盘安星农历月日"
     if not (1 <= mo_i <= 12 and 1 <= day_i <= 30):
         return _item("星宿", "—", note="农历月日超出范围，无法推算本命宿。")
 
@@ -234,14 +260,24 @@ def _xingxiu(chart):
         symbol = "西方白虎"
     else:
         symbol = "南方朱雀"
-    sub = f"{symbol} · 农历{CN_MONTH[mo_i - 1]}月{_cn_day(day_i)}"
+    sub = f"{symbol} · 农历{'闰' if is_leap else ''}{CN_MONTH[mo_i - 1]}月{_cn_day(day_i)}"
     basis = (
-        f"按通行二十七宿（不含牛宿）以农历月日推本命宿：{CN_MONTH[mo_i - 1]}月起"
+        f"{basis_src}，按通行二十七宿（不含牛宿）以农历月日推本命宿：{CN_MONTH[mo_i - 1]}月起"
         f"{MANSION_SEQ[MANSION_START[mo_i - 1]]}宿，初一起逐日循环，第 {day_i} 日得{star}宿。"
     )
     note = "与宿曜经二十七宿、二十八宿值日等流派算法不同，结果可能不同；闰月归属亦有异说。"
     if is_leap:
         note = f"生月为农历闰{CN_MONTH[mo_i - 1]}月，此处按本月计。" + note
+    try:
+        zmo, zday = int(ziwei_lunar.get("lunar_month")), int(ziwei_lunar.get("lunar_day"))
+    except (TypeError, ValueError):
+        zmo = zday = None
+    if birth and zmo and zday and 1 <= zmo <= 12 and (zmo, zday) != (mo_i, day_i):
+        note += (
+            f"紫微斗数安星用农历 {CN_MONTH[zmo - 1]}月{_cn_day(zday)}，与出生农历"
+            f" {CN_MONTH[mo_i - 1]}月{_cn_day(day_i)} 相差约 {abs((zmo * 30 + zday) - (mo_i * 30 + day_i))} 日"
+            "（多因 23:00 后晚子时按次日安星）；本命宿按出生农历起算，若改按安星日则可能相差一宿。"
+        )
     return _item("星宿", f"{star}宿", sub, basis, note)
 
 

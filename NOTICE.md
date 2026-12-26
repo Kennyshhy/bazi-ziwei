@@ -71,6 +71,18 @@ SOFTWARE.
 - 本包**未打包 iztro 代码**；仅在构建/测试阶段将 iztro 2.5.0 浏览器包（来自 `py-iztro 0.1.5` wheel）作为独立参照，与自研 `ziwei_core.py` 对照。对照样例的期望结果保存在 `tests/fixtures/ziwei_iztro_ref.json`（仅数据：星曜、宫位、大限等事实字段）。
 - iztro 的算法口径用于核对传统通行规则（紫微/天府安星、纳音五行局、四化、辅星、杂曜等），具体实现为独立编写。
 
+### 2.4 DestinyLinker/MingLi-Bench（MIT）
+
+- 来源：https://github.com/DestinyLinker/MingLi-Bench （快照 `b743328`，2026-05-10）
+- 版权：Copyright (c) 2026 MingLi-Bench Contributors；MIT License
+- 本包**未打包其代码**；仅从 `data/fortune_api_results.json` 抽取 32 例紫微预排盘结果（星曜、宫位、大限、小限、四化、农历等事实字段），存于 `tests/fixtures/mingli_bench_ziwei_32.json`，用于 `tests/test_sanming.py::ZiweiTests.test_against_mingli_bench_32_cases` 的回归对照。差异与放行项见 `references/ziwei.md` 第 12 节。
+
+### 2.5 dzcmemory-web/bazi-ziwei-skills（MIT）
+
+- 来源：https://github.com/dzcmemory-web/bazi-ziwei-skills （快照 `2cde65c`，2026-08-30）
+- 版权：Copyright (c) 2026 dzcmemory-web；MIT License
+- 本包**未复制其代码、提示词或模板**；仅参考其“排盘结果 + 提示词模板交给 AI 本体解读”的产品思路，作为网页端 AI 解读与「提示词包」方向的参考。`web/ai.py`、`web/daming1566.py`、`web/static/js/ai.js` 及相关提示词、角色设定卡均为独立编写；其中《大明王朝1566》（2007 年电视剧）角色性格卡是本包为趣味匹配环节自行整理的概括性描述，不含剧本台词原文，亦不代表对剧中或历史人物的评价。
+
 ## 3. 古籍与历史局限声明
 
 - 古籍引文保留原文，但其中包含古代宿命论、性别偏见、以死亡/灾祸恐吓的断语（如部分紫微赋文、女命论断）。本包在 `SKILL.md` 与 `references/interpretation-protocol.md` 中明确要求：**不得将此类断语直接套用于现代用户**，引用须标注历史语境并作现代转译。

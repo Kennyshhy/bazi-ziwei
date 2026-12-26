@@ -29,7 +29,6 @@ STEMS = "甲乙丙丁戊己庚辛壬癸"
 BRANCHES = "子丑寅卯辰巳午未申酉戌亥"
 PALACE_NAMES = ["命宫", "兄弟宫", "夫妻宫", "子女宫", "财帛宫", "疾厄宫",
                 "迁移宫", "交友宫", "官禄宫", "田宅宫", "福德宫", "父母宫"]
-PALACE_NAMES_OLD = {**{n: n for n in PALACE_NAMES}, "交友宫": "交友宫", "仆役宫": "交友宫"}
 
 JU_NAMES = {2: "水二局", 3: "木三局", 4: "金四局", 5: "土五局", 6: "火六局"}
 # 五行局数 -> 局五行
@@ -179,7 +178,12 @@ def yin_month_stem(year_stem_idx):
 
 
 def get_sihua(stem, variant="standard"):
-    table = SIHUA_VARIANTS.get(variant, SIHUA)
+    if variant not in SIHUA_VARIANTS:
+        raise ValueError("未知四化口径：%s（支持：%s）" % (
+            variant, "、".join(SIHUA_VARIANTS)))
+    table = SIHUA_VARIANTS[variant]
+    if stem not in table:
+        raise ValueError("未知天干：%s" % (stem,))
     return {star: SIHUA_KEYS[i] for i, star in enumerate(table[stem])}
 
 
@@ -202,6 +206,24 @@ def build_chart(solar_date, hour, minute, gender, year_boundary="lunar",
     if sihua_variant not in SIHUA_VARIANTS:
         raise ValueError("未知四化口径：%s（支持：%s）" % (
             sihua_variant, "、".join(SIHUA_VARIANTS)))
+    if year_boundary not in ("lunar", "lichun"):
+        raise ValueError("未知分年口径：%s（支持：lunar、lichun）" % (year_boundary,))
+    if gender not in ("male", "female"):
+        raise ValueError("性别参数应为 male 或 female")
+    if isinstance(hour, bool) or not isinstance(hour, int) or not (0 <= hour <= 23):
+        raise ValueError("出生小时应为 0–23 的整数")
+    if isinstance(minute, bool) or not isinstance(minute, int) or not (0 <= minute <= 59):
+        raise ValueError("出生分钟应为 0–59 的整数")
+    if year_boundary == "lichun" and year_pillar is None:
+        # 不能一边标注「立春分年」、一边又悄悄按农历年取年干支
+        raise ValueError("立春分年口径需要同时传入 year_pillar（年干支）")
+    if year_pillar is not None:
+        try:
+            y_gan, y_zhi = year_pillar
+        except (TypeError, ValueError):
+            raise ValueError("year_pillar 应为 (年干, 年支) 二元组") from None
+        if y_gan not in STEMS or y_zhi not in BRANCHES:
+            raise ValueError("year_pillar 含非法干支：%r" % (year_pillar,))
     sihua_table = SIHUA_VARIANTS[sihua_variant]
     late = effective_lunar(solar_date, hour, minute, fix_leap=fix_leap,
                            late_zi_forward=late_zi_forward)
@@ -290,7 +312,7 @@ def build_chart(solar_date, hour, minute, gender, year_boundary="lunar",
     adj["天寿"] = fix(body_idx + yz)
     adj["天厨"] = zhi(["巳", "午", "子", "巳", "午", "申", "寅", "午", "酉", "亥"][yg])
     adj["破碎"] = zhi(["巳", "丑", "酉"][yz % 3])
-    adj["蜚蠊"] = zhi(["申", "酉", "戌", "巳", "午", "未", "寅", "卯", "辰", "亥", "子", "丑"][yz])
+    adj["蜚廉"] = zhi(["申", "酉", "戌", "巳", "午", "未", "寅", "卯", "辰", "亥", "子", "丑"][yz])
     adj["龙池"] = fix(zhi("辰") + yz)
     adj["凤阁"] = fix(zhi("戌") - yz)
     adj["天哭"] = fix(zhi("午") - yz)
@@ -345,10 +367,9 @@ def build_chart(solar_date, hour, minute, gender, year_boundary="lunar",
         arr = BRIGHTNESS.get(name, [""] * 12)
         star_meta[name] = {"name": name, "kind": "lucky" if name in lucky_set else "sha",
                            "pos": pos, "brightness": arr[pos], "sihua": sihua.get(name)}
-    adj_set = set(adj)
     for name in sorted(adj, key=lambda n: (adj[n], n)):
         star_meta[name] = {"name": name, "kind": "adjective", "pos": adj[name],
-                           "brightness": "", "sihua": sihua.get(name) if name in adj_set else None}
+                           "brightness": "", "sihua": sihua.get(name)}
 
     # 十二宫
     palace_names = {}
@@ -361,7 +382,8 @@ def build_chart(solar_date, hour, minute, gender, year_boundary="lunar",
     daxian_by_pos = {}
     for k in range(12):
         pos = fix(soul_idx + (k if forward else -k))
-        daxian_by_pos[pos] = {"range": [ju + 10 * k, ju + 10 * k + 9], "order": k}
+        # order 用 1 起算（第 1 限、第 2 限……），与页面「第 N 限」及常识一致
+        daxian_by_pos[pos] = {"range": [ju + 10 * k, ju + 10 * k + 9], "order": k + 1}
     # 小限：男顺女逆，起宫按年支三合
     xx_start = bi(XIAOXIAN_START[y_zhi])
     xx_step = 1 if gender == "male" else -1
@@ -433,7 +455,6 @@ def build_chart(solar_date, hour, minute, gender, year_boundary="lunar",
     ln_pos = bi(ln_zhi)
     ln_palace = next(p for p in palaces if p["pos"] == ln_pos)
     # 流年四化落宫
-    ln_sihua = get_sihua(ln_gan, sihua_variant)
     ln_sihua_map = {}
     for k, star in enumerate(sihua_table[ln_gan]):
         target = star_meta.get(star)
@@ -465,9 +486,10 @@ def build_chart(solar_date, hour, minute, gender, year_boundary="lunar",
             "solar_date_input": solar_date.isoformat(), "hour": hour, "minute": minute,
             "gender": gender, "normalized_solar_date": late["normalized_date"],
             "late_rat_forward": bool(late["late_rat"] and late_zi_forward),
+            "late_zi_forward": bool(late_zi_forward),
         },
-        "lunar": {k: late[k] for k in ("lunar_year", "lunar_month", "lunar_day", "is_leap",
-                                       "month_for_an", "hour_index")},
+        "lunar": {**{k: late[k] for k in ("lunar_year", "lunar_month", "lunar_day", "is_leap",
+                                          "month_for_an", "hour_index")}, "fix_leap": bool(fix_leap)},
         "year_boundary": {"rule": year_boundary, "year_ganzhi": y_gan + y_zhi},
         "sihua_variant": sihua_variant,
         "sihua_table": dict(zip(SIHUA_KEYS, sihua_table[y_gan])),
@@ -566,7 +588,7 @@ def detect_patterns(chart):
     if set(ming_main) == {"紫微", "天府"}:
         add("紫府同宫", True, ["紫微、天府同守命宫（%s）" % ming["ganzhi"]],
             "《紫微斗数全书》重紫府同宫，须得禄、权、科及吉曜会照，忌空劫、化忌冲破。")
-    elif "紫微" in sf_all_main and "天府" in sf_all_main and {"紫微", "天府"} <= set(sf_main):
+    elif {"紫微", "天府"} <= set(sf_main):
         add("紫府会照", True, ["紫微、天府会于命宫三方四正"],
             "非紫府同宫守命，只是会照；力度次于同宫守命。")
 
@@ -706,7 +728,7 @@ def format_chart_text(chart):
     out.append("十二宫：")
     for row in chart["summary"]["palaces"]:
         src = next(x for x in chart["palaces"] if x["name"] == row["name"])
-        xx = ["%d" % a for a in src["xiaoxian_ages"][:12]]
+        xx = [str(a) for a in src["xiaoxian_ages"]]
         flags = []
         if row["is_ming"]: flags.append("命")
         if row["is_body"]: flags.append("身")

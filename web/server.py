@@ -9,6 +9,11 @@
 本服务只监听本机回环地址，所有排盘/起卦都通过子进程调用技能脚本
 scripts/sanming.py 完成；前端为纯静态资源。
 
+可选 AI 解读：页面点击「生成 AI 解读 / 角色匹配」时，本服务会把排盘事实单
+发给用户在页面设置里填写的 AI 接口（或环境变量 SANMING_AI_PROVIDER / BASE_URL /
+API_KEY / MODEL / MAX_TOKENS / TIMEOUT 指定的接口）；不配置时可用「提示词包」
+复制给任意 AI 本体。API Key 不写盘、不写日志、不在返回值或错误信息中回显。
+
 技能仓库定位顺序：
 1. 环境变量 SANMING_DIR；
 2. 本文件所在目录的上一级（web/ 位于技能仓库内时的仓库根目录，含 scripts/sanming.py）；
@@ -30,6 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+import ai as ai_mod
 from supplement import compute_supplement
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -484,6 +490,83 @@ def api_factsheet(body: dict) -> dict:
     return {"markdown": out}
 
 
+# ---------------------------------------------------------------------------
+# AI 解读（提示词拼装 / 可选直连接口）
+# ---------------------------------------------------------------------------
+
+def _check_kind(value) -> str:
+    if value is None or value == "":
+        return "global"
+    s = str(value).strip()
+    if s not in ai_mod.KINDS:
+        raise BadRequest("AI 解读类型只能取：global / character")
+    return s
+
+
+def _interpret_context(body: dict) -> dict:
+    """重建事实单与页面补算。事实单一律使用开发者完整模式（与页面解读模式无关）。"""
+    ctx = dict(body)
+    ctx["mode"] = "developer"
+    chart = api_chart(ctx)
+    factsheet = api_factsheet(ctx)["markdown"]
+    return {"chart": chart, "factsheet": factsheet, "supplement": chart.get("supplement") or {}}
+
+
+def api_ai_status() -> dict:
+    return ai_mod.env_status()
+
+
+def api_ai_prompt(body: dict) -> dict:
+    kind = _check_kind(body.get("kind"))
+    ctx = _interpret_context(body)
+    groups = load_classics().get("quoteGroups", {}) if kind == "global" else None
+    bundle = ai_mod.build_prompt_bundle(kind, ctx["factsheet"], ctx["supplement"], groups)
+    bundle["factsheet"] = ctx["factsheet"]
+    return bundle
+
+
+def api_interpret(body: dict) -> dict:
+    kind = _check_kind(body.get("kind"))
+    cfg = ai_mod.normalize_ai_config(body.get("ai"))
+    ctx = _interpret_context(body)
+    groups = load_classics().get("quoteGroups", {}) if kind == "global" else None
+    system, user = ai_mod.build_messages(kind, ctx["factsheet"], ctx["supplement"], groups)
+    result = ai_mod.call_llm(system, user, cfg)
+    return {
+        "ok": True,
+        "kind": kind,
+        "title": ai_mod.KIND_TITLES[kind],
+        "text": result["text"],
+        "provider": cfg["provider"],
+        "model": result.get("model") or cfg["model"],
+        "requestedModel": cfg["model"],
+        "finishReason": result.get("finish_reason", ""),
+        "truncated": bool(result.get("truncated")),
+        "usage": result.get("usage") or {},
+        "disclaimer": ai_mod.DISCLAIMERS[kind],
+        "characterNote": ai_mod.daming1566.CHARACTER_NOTE if kind == "character" else "",
+    }
+
+
+def api_ai_test(body: dict) -> dict:
+    """连通性测试：只发一句最小请求，不带任何出生信息。"""
+    cfg = ai_mod.normalize_ai_config(body.get("ai"))
+    if cfg["provider"] == "anthropic":
+        # claude-opus-5-5 默认启用自适应思考，思考 token 也计入 max_tokens，测试时留足空间
+        mt = max(cfg["max_tokens"], 2048)
+    else:
+        mt = min(cfg["max_tokens"], 64)
+    result = ai_mod.call_llm("你是一个连通性测试助手。", "请只回复：OK", cfg, max_tokens=mt)
+    reply = " ".join((result.get("text") or "").split())[:80]
+    return {
+        "ok": True,
+        "provider": cfg["provider"],
+        "model": result.get("model") or cfg["model"],
+        "reply": reply,
+        "usage": result.get("usage") or {},
+    }
+
+
 def api_meihua(body: dict) -> dict:
     return _run_json(build_meihua_args(body))
 
@@ -610,6 +693,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(api_meta())
             if path == "/api/classics":
                 return self._send_json(api_classics())
+            if path == "/api/ai/status":
+                return self._send_json(api_ai_status())
             return self._send_error_json(404, "未找到该资源")
         except UpstreamError as exc:
             return self._send_error_json(422, str(exc))
@@ -627,6 +712,9 @@ class Handler(BaseHTTPRequestHandler):
             "/api/meihua": api_meihua,
             "/api/liuyao": api_liuyao,
             "/api/factsheet": api_factsheet,
+            "/api/interpret": api_interpret,
+            "/api/ai/prompt": api_ai_prompt,
+            "/api/ai/test": api_ai_test,
         }
         handler = routes.get(path)
         if handler is None:
@@ -651,8 +739,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(result)
         except BadRequest as exc:
             self._send_error_json(400, str(exc))
+        except ai_mod.AiConfigError as exc:
+            self._send_error_json(400, str(exc))
         except UpstreamError as exc:
             self._send_error_json(422, str(exc))
+        except ai_mod.AiProviderError as exc:
+            self._send_error_json(502, str(exc))
         except Exception as exc:  # noqa: BLE001
             if VERBOSE:
                 traceback.print_exc()

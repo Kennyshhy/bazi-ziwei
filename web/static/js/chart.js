@@ -6,6 +6,7 @@ import {
   initSeg, todayStr, EL_CLASS, GAN_ELEMENT, ZHI_ELEMENT, elClassOf,
 } from "./util.js";
 import { getMode, onModeChange, openModeGate } from "./mode.js";
+import { renderAiCard } from "./ai.js";
 
 const PILLAR_DEFS = [
   ["year", "年柱"],
@@ -385,7 +386,7 @@ function renderChart() {
     return;
   }
   if (mode === "global") {
-    root.innerHTML = `<div class="result-stack">${renderHead(data, { globalMode: true })}${renderBaziCard(data)}${renderZiweiCard(data)}</div>`;
+    root.innerHTML = `<div class="result-stack">${renderHead(data, { globalMode: true })}${renderBaziCard(data)}${renderZiweiCard(data)}${renderAiCard(data, state.payload)}</div>`;
     updateDayunDetail();
     updateZiweiBody();
     return;
@@ -1654,7 +1655,7 @@ function qStepHtml(step, a) {
     ["分析日期", todayStr()],
   ];
   return `<div class="q-question">确认一下这些信息</div>
-    <p class="q-help">确认无误后就调用本机脚本排盘。排盘结果只会展示为纯文字事实摘要，不会自动写断语；排完后仍可回来修改。</p>
+    <p class="q-help">确认无误后就调用本机脚本排盘。询问者模式只展示纯文字事实摘要，不会自动写断语（想要 AI 解读，可切换到全局模式后使用「AI 解读」）；排完后仍可回来修改。</p>
     <div class="q-summary">${rows.map(([k, v]) => `<div class="q-sum"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>
     <div class="q-actions">
       <button type="button" class="btn btn-ghost" data-q-act="back">上一步</button>
@@ -1668,7 +1669,7 @@ function renderQuerentDone() {
   const a = q ? q.answers : {};
   return `<div class="q-done">
     <p class="q-done-title">已经按你的回答排好盘了</p>
-    <p class="q-help">右侧是这张盘的纯文字事实摘要和七个辅助信息格子。本页没有接入 AI，不会自动给出吉凶结论、用神喜忌或行动建议。</p>
+    <p class="q-help">右侧是这张盘的纯文字事实摘要和七个辅助信息格子。询问者模式不接入 AI，不会自动给出吉凶结论、用神喜忌或行动建议；想要 AI 解读，可切换到全局模式。</p>
     <div class="q-actions">
       <button type="button" class="btn btn-ghost" data-q-act="back-edit">修改信息</button>
       <button type="button" class="btn btn-ghost" data-q-act="restart">重新开始</button>
@@ -1945,7 +1946,7 @@ function buildQuerentText(data, question) {
   const add = (s) => lines.push(s);
 
   add("排盘事实 · 纯文字摘要");
-  add("（由本机 sanming.py 的排盘结果转写；不是 AI 解读，也不含吉凶断语。本页未接入大模型。）");
+  add("（由本机 sanming.py 的排盘结果转写；不是 AI 解读，也不含吉凶断语。询问者模式不接入大模型。）");
   add("");
   add("【所问事项】");
   const qText = String(question || "").trim();
@@ -2013,7 +2014,7 @@ function buildQuerentText(data, question) {
     add("");
   }
   add("【说明】");
-  add("以上为脚本事实的纯文字转写，没有吉凶结论、用神喜忌或行动建议。需要完整盘面、十二宫、格局说明与古籍引文时，可切换到全局模式查看（需密码）；切换模式不会重排或改写这张盘。");
+  add("以上为脚本事实的纯文字转写，没有吉凶结论、用神喜忌或行动建议。需要完整盘面、十二宫、格局说明、古籍引文或 AI 解读时，可切换到全局模式查看（需密码）；切换模式不会重排或改写这张盘。");
   add("术数属传统文化范畴，非科学预测，不构成医疗、法律、投资、婚恋等决策依据。");
   return lines.join("\n");
 }
@@ -2025,12 +2026,12 @@ function renderQuerentSummary(data) {
     <div class="sec-head">
       <h3 class="sec-title">纯文字事实摘要</h3>
       <div class="action-bar">
-        <span class="mini-hint">非断语 · 本页无 AI 解读</span>
+        <span class="mini-hint">非断语 · 询问者模式不接入 AI</span>
         <button type="button" class="btn btn-sm" data-action="querent-copy">复制纯文字</button>
       </div>
     </div>
     <pre class="querent-text" id="querentText">${esc(text)}</pre>
-    <p class="hint">以上由脚本事实逐条转写；没有吉凶判断、用神喜忌或行动建议。需要完整盘面、十二宫、格局说明与古籍引文时，点右上角「询问者」切换到全局模式（需密码）；切换只换展示，不会重排或改写这张盘。</p>
+    <p class="hint">以上由脚本事实逐条转写；没有吉凶判断、用神喜忌或行动建议。需要完整盘面、十二宫、格局说明、古籍引文或 AI 解读时，点右上角「询问者」切换到全局模式（需密码）；切换只换展示，不会重排或改写这张盘。</p>
   </section>`;
 }
 

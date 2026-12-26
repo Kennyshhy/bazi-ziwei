@@ -1,4 +1,4 @@
-# 三命合参（sanming-hecan）· 整合技能 v1.4.0
+# 三命合参（sanming-hecan）· 整合技能 v1.5.0
 
 > 融合**四柱八字 + 紫微斗数 + 梅花易数 + 六爻纳甲**的排盘与综合解读技能。  
 > 脚本只输出可核验的“盘面/卦象事实单”，由 Agent 按 `SKILL.md` 与 `references/` 的古籍规则在内部完成**不迎合、严谨、条件化**的取证，再按**双模式**输出：面向普通询问者的**严格零 Markdown 纯文字白话版**，或面向开发者的**完整结构化证据解读版**。
@@ -10,7 +10,7 @@
 ## 1. 这是什么
 
 - 一个标准 Agent Skill（`SKILL.md` + 脚本 + 参考资料 + 测试），可安装到 Claude Code、DeepSeek Harness（DSH）或其他支持 Agent Skills 的环境。
-- **纯 Python 标准库**（Python 3.8+ 即可，无需 pip 安装、无 API Key、无联网调用）；Windows / macOS / Linux 通用。
+- **纯 Python 标准库**（技能脚本本身 Python 3.8+ 即可，无需 pip 安装、无 API Key、无联网调用）；Windows / macOS / Linux 通用。网页版 `web/` 的可选 AI 解读见下文（需你自行配置接口，或改用提示词包）。
 - 四个引擎：
   1. **八字**：定气定朔、立春换年、十二节换月、大运起运/流年、神煞；新增旺相休囚死、藏干根气、刑冲合害、三合三会、大运公历近似时间轴等客观事实。
   2. **紫微斗数**：三合派通行口径；命身宫、五行局、十四主星、十四辅星（六吉六煞+禄马）、38 杂曜、生年四化、庙旺、大限/小限、流年命宫与流年四化、格局结构识别；附**宫干飞化/自化**客观层，支持庚干四化异说切换。
@@ -92,7 +92,7 @@ python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --now 20
 | `--longitude` + `--true-solar` | 真太阳时校正（经度差 + NOAA/Meeus 均时差，秒级精度） |
 | `--dst-policy auto|standard|clock` | 中国 1986–1991 夏令时口径：默认 `auto` 按钟表时间自动减 1 小时；`standard` 视为已换算标准时；`clock`/旧 `--dst-clock` 同 auto |
 | `--now YYYY-MM-DD` | 分析日期（默认当前北京时间）；影响流年、当前大运/大限 |
-| `--deceased-year YYYY` | 已故者：流年只列到该年 |
+| `--deceased-year YYYY` | 已故年份：仅八字流年只列到该年（紫微流年不截断） |
 | `--ziwei-year lunar|lichun` | 紫微分年口径（默认农历正月初一；可选立春） |
 | `--leap-rule fix|same` | 紫微闰月口径（默认前十五作本月、十六起作下月） |
 | `--mode auto|developer|querent` | CLI 输出模式标记（默认 `auto` 仅供脚本/自动化使用；Agent 对话层仍须先问模式；`developer` 别名 `dev`/`full`，`querent` 别名 `plain`/`user`） |
@@ -105,16 +105,17 @@ python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --now 20
 
 ### 本地网页版（`web/`）
 
-仓库内 `web/` 提供一个零构建的可交互本地网页（四柱八字 + 紫微斗数 + 梅花易数 + 六爻纳甲 + 古籍典藏）：
+仓库内 `web/` 提供一个零构建的可交互本地网页（四柱八字 + 紫微斗数 + 梅花易数 + 六爻纳甲 + 古籍典藏 + AI 解读）：
 
 ```bash
 cd web
 python server.py --open     # 默认 http://127.0.0.1:8765
 ```
 
-- 纯 Python 标准库 + 原生 ES Modules / CSS，无 npm、无 CDN、无外网请求；出生信息只在本机内存中交给 `scripts/sanming.py` 处理。
-- 载入后先选进入模式：**全局模式**（首次设置本机密码，之后凭密码进入；完整盘面与全部工具）或**询问者对话模式**（逐步问答 + 纯文字事实摘要，不需密码；页面不接入 AI，不生成断语）。
-- 七项辅助信息（星座、命卦、星宿、胎元、身宫、命宫、胎息）由 `web/supplement.py` 按通行口径补算，页面标注「本页补算 · 脚本未输出 · 非古籍原文 · 不作断语」，不写入事实单。
+- 纯 Python 标准库 + 原生 ES Modules / CSS，无 npm、无 CDN；页面本身不加载任何外部资源，出生信息默认只在本机内存中交给 `scripts/sanming.py` 处理。
+- 载入后先选进入模式：**全局模式**（首次设置本机密码，之后凭密码进入；完整盘面与全部工具）或**询问者对话模式**（逐步问答 + 纯文字事实摘要，不需密码；不接入 AI，不生成断语）。
+- **AI 解读（仅全局模式，可选）**：排盘结果下方有「AI 解读」卡片，**点击按钮后**才会把排盘事实单经本机服务发给你自己设置的 AI 接口，生成**全局命理解读**（八字全局、紫微斗数、命卦与星宿、三系统合参）或**《大明王朝1566》角色匹配**趣味小环节（21 位角色中主推 1 位 + 备选 2 位）。支持 OpenAI 兼容接口（DeepSeek、Kimi、通义、智谱、OpenAI、OpenRouter、本机 Ollama 等 9 个预设）与 Anthropic 接口（默认 `claude-opus-5-5`，`anthropic-version: 2026-10-21`）。不填 API Key 也能用「复制提示词包」把同一套提示词交给任意 AI 本体。API Key 只在点击生成/测试时经本机服务转发，不写盘、不写日志、不在错误或返回值中回显；只有勾选「记住设置」才存入浏览器 `localStorage`。
+- 七项辅助信息（星座、命卦、星宿、胎元、身宫、命宫、胎息）由 `web/supplement.py` 按通行口径补算，页面标注「本页补算 · 脚本未输出 · 非古籍原文 · 不作断语」，不写入事实单。星宿按**出生农历**（`bazi.input.lunar`）起算；与紫微晚子时换日安星日不同时，会在说明里注明差异。
 - 密码只是本机界面锁（`localStorage` 中加盐 SHA-256 摘要），不加密数据、不替代系统账户，刷新后会重新询问模式。
 - 详见 [`web/README.md`](web/README.md)。
 
@@ -147,8 +148,11 @@ sanming-hecan/
 │   ├── classical-quotes.md               # 71 条古籍引文（可核验）
 │   └── sources.md                        # 版本、校勘、验证与局限
 ├── tests/
-│   ├── test_sanming.py                   # 35 项回归与功能校验测试
-│   └── fixtures/ziwei_iztro_ref.json     # iztro 2.5.0 对照样例
+│   ├── test_sanming.py                   # 37 项回归与功能校验测试（含 MingLi-Bench 32 例对照）
+│   ├── test_web_ai.py                    # 27 项网页端 AI / 角色匹配 / 页面补算测试（本机 mock 接口）
+│   └── fixtures/
+│       ├── ziwei_iztro_ref.json          # iztro 2.5.0 对照样例
+│       └── mingli_bench_ziwei_32.json    # MingLi-Bench（MIT）32 例预排盘对照数据
 ├── examples/
 │   ├── sample_fact_sheet.md              # 示例事实单（由脚本生成）
 │   ├── sample_interpretation.md          # 示例：开发者完整解读版（结构化 Markdown）
@@ -156,7 +160,9 @@ sanming-hecan/
 └── web/                                  # 本地可交互网页（纯标准库服务 + 原生前端，详见 web/README.md）
     ├── server.py                         # 本地 HTTP 服务与 JSON API
     ├── supplement.py                     # 七项辅助信息补算（非脚本输出、不作断语）
-    ├── static/                           # 单页前端（index.html / css / js）
+    ├── ai.py                             # AI 解读：提示词拼装、提示词包、OpenAI 兼容 / Anthropic 调用
+    ├── daming1566.py                     # 《大明王朝1566》角色性格卡（角色匹配环节素材）
+    ├── static/                           # 单页前端（index.html / css / js，含 js/ai.js）
     ├── tools/smoke_api.py                # API 冒烟测试
     └── README.md
 ```
@@ -170,15 +176,16 @@ cd sanming-hecan
 python -m unittest discover -s tests -v
 ```
 
-当前结果：**35 项测试全部通过**（仅标准库）。覆盖：
+当前结果：**64 项测试全部通过**（仅标准库；`tests/test_sanming.py` 37 项 + `tests/test_web_ai.py` 27 项）。覆盖：
 
 - 八字/历法：1990-05-15 午时男命四柱/顺排/起运/大运；立春换年；晚子时换日；六字（时辰未知）；农历往返；1985-02-10 农历月序修正；2023 闰二月；**1500–2500 扩展查表**；真太阳时秒级均时差；夏令时 `auto/standard/clock` 策略。
-- 紫微：10 组日期/时辰/性别（含晚子时、春节前后、闰月附近）与 iztro 2.5.0 对照命宫/身宫/五行局/十四主星/十四辅星/四化/庙旺/38 杂曜/大限全部通过（仅“七杀在酉”亮度版本异文单列说明）；大限顺逆、流年、格局；**宫干飞化/自化**与庚干四化异说切换。
+- 紫微：10 组日期/时辰/性别（含晚子时、春节前后、闰月附近）与 iztro 2.5.0 对照命宫/身宫/五行局/十四主星/十四辅星/四化/庙旺/38 杂曜/大限全部通过；**MingLi-Bench（MIT）32 例预排盘对照**（命宫/身宫/五行局/命主身主/宫干支/大限/小限/主星辅星/四化/杂曜；3 处旧版亮度异文、2 例晚子时 `rawDates`、case_31 杂曜年界已登记放行，详见 `references/ziwei.md` §12）；输入校验（非法分年/性别/时分/四化口径、立春分年缺年干支直接报错）；`daxian_order` 1 起算；大限顺逆、流年、格局；**宫干飞化/自化**与庚干四化异说切换。
 - 梅花：《观梅占》锚点（泽火革 → 互天风姤 → 变泽山咸）；时间起卦；两数起卦；六十四卦数据完整性；3 处底本异文校正；**用户外应输入、己身动静与应期候选**。
 - 六爻：乾/坤纳甲六亲六神世应；泽水困之泽水节（月建、日辰、旬空、月破、动变回头生）；八宫卦名表；参数校验；**进退神、反吟/伏吟、三合候选、独发/独静/全静**。
 - 引文库：数量、字段完整、无残留坏字符。
 - 交互协议：SKILL.md 与 interpretation-protocol.md 的开局模式询问、开发者全局视图要求、询问者逐步校准流程与“直接给结论”降级声明。
 - CLI：`all` JSON/Markdown、真太阳时 + 夏令时、单命令、农历与阳历一致、`--mode` 双模式（含 `dev/full/plain/user` 别名与非法值报错）及询问者纯文字示例的零 Markdown / 去术语自动校验。
+- 网页端 AI 与补算（`tests/test_web_ai.py`）：配置优先级（请求 > 环境变量 > 默认）、输入校验与 API Key 不回显；全局/角色两类提示词与提示词包；本机 mock 的 OpenAI 兼容 / Anthropic 调用（请求头、`max_completion_tokens` / `fallbacks` 回退重试、refusal、截断、错误映射与脱敏）；`server.api_ai_prompt / api_interpret / api_ai_test` 端到端；星宿按出生农历（含闰月与紫微安星日差异说明）。
 
 > 详细来源、校勘、农历查表验证和已知局限见 `references/sources.md`。
 
@@ -189,7 +196,7 @@ python -m unittest discover -s tests -v
 1. **事实单与解读分离，取证与呈现解耦**：脚本只给盘面/卦象事实与客观关系，不自动输出“吉凶分数”或“你命很好/很差”；Agent 在内部统一按古籍规则取证，再按受众切换“开发者完整 Markdown”或“询问者零 Markdown 纯文字白话”输出，不因通俗化而牺牲严谨度。
 2. **不迎合**：`references/interpretation-protocol.md` 明确禁语表、反迎合规则、置信度与冲突处理；盘面不利必须直说并给条件与替代路径。
 3. **古籍可核验**：71 条引文全部来自维基文库公有领域校本，标注书名/篇名；周易 64 卦含卦辞、爻辞、大象；梅花 18 类占附原文；不允许编造。
-4. **修正上游硬伤**：紫微原项目天府公式、十二宫方向、火铃起法、格局检测均有误；八字上游农历在个别年份月序错误（如 1985-02-10）；本包全部修正并加测试。
+4. **修正上游硬伤**：紫微原项目天府公式、十二宫方向、火铃起法、格局检测均有误；八字上游农历在个别年份月序错误（如 1985-02-10）；本包全部修正并加测试；紫微另与 MingLi-Bench（MIT）32 例预排盘对照通过（旧版亮度异文 3 处已登记放行）。
 5. **边界清楚**：不诊断疾病、不预测死亡、不替代法律/投资/婚恋专业意见；不卖“化解”；不鼓励反复占卜。
 
 ---
@@ -204,6 +211,7 @@ python -m unittest discover -s tests -v
 - 梅花外应不能由程序凭空生成，需用户现场观察并通过 `--waiying` 提供；应期已按数应/理应给出候选，但规则本身分歧大，仍是低置信候选而非确定日期。
 - 询问者模式的逐步校准依赖用户如实回答现实问题；跳过提问或用户信息不准确时置信度会降低，校准对话不是科学验证，也不能保证预测准确。
 - 古籍底本为维基文库社区录入本，非纸本学术校勘；正式论文引用请核对权威出版物。
+- 网页端 AI 解读调用的是用户自行配置的第三方模型接口，输出由该模型生成，可能出现幻觉或与事实单不符；角色匹配纯属娱乐，不作为任何现实判断依据。
 - 完整清单见 `references/sources.md` 第 4 节。
 
 ---
@@ -211,7 +219,7 @@ python -m unittest discover -s tests -v
 ## 8. 许可与致谢
 
 - 本项目原创代码与文档：MIT（见 `LICENSE`）。
-- 八字内核来自 [jinchenma94/bazi-skill](https://github.com/jinchenma94/bazi-skill)（MIT）；体用生克/十八类占功能思路参考 [Hsiao-Feng/MeiHuaYiShu-Analysis](https://github.com/Hsiao-Feng/MeiHuaYiShu-Analysis)（MIT）；紫微算法与 [SylarLong/iztro](https://github.com/SylarLong/iztro)（MIT）公开实现交叉核对；[Renhuai123/ziwei-2.0](https://github.com/Renhuai123/ziwei-2.0)（未附许可证）仅作需求与缺陷审计，未复制其代码或提示词。详见 `NOTICE.md`。
+- 八字内核来自 [jinchenma94/bazi-skill](https://github.com/jinchenma94/bazi-skill)（MIT）；体用生克/十八类占功能思路参考 [Hsiao-Feng/MeiHuaYiShu-Analysis](https://github.com/Hsiao-Feng/MeiHuaYiShu-Analysis)（MIT）；紫微算法与 [SylarLong/iztro](https://github.com/SylarLong/iztro)（MIT）公开实现交叉核对；**紫微对照数据**来自 [DestinyLinker/MingLi-Bench](https://github.com/DestinyLinker/MingLi-Bench)（MIT，仅取预排盘事实字段作测试对照）；**提示词结构与网页联动思路**参考 [dzcmemory-web/bazi-ziwei-skills](https://github.com/dzcmemory-web/bazi-ziwei-skills)（MIT，未复制其代码或提示词）；[Renhuai123/ziwei-2.0](https://github.com/Renhuai123/ziwei-2.0)（未附许可证）仅作需求与缺陷审计，未复制其代码或提示词。详见 `NOTICE.md`。
 - 古籍原文来自中文维基文库公有领域文本；农历表由 lunar-python 1.5.0（MIT）在构建期生成并校验。
 
 ---

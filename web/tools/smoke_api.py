@@ -81,6 +81,7 @@ for path, ctype in [
     ("/static/js/meihua.js", "javascript"),
     ("/static/js/liuyao.js", "javascript"),
     ("/static/js/classics.js", "javascript"),
+    ("/static/js/ai.js", "javascript"),
 ]:
     st, hd, body = req("GET", path)
     ok = st == 200 and ctype in hd.get("Content-Type", "") and len(body) > 200
@@ -256,6 +257,48 @@ if fs and fsd:
     check("factsheet mode=developer 可用且含开发者模式说明", "开发者完整模式" in mdd and "本页补算" not in mdd, f"chars={len(mdd)}")
     check("factsheet mode=developer 核心内容一致（仅模式说明不同）", len(mdd) > 500 and ("八字" in mdd or "四柱" in mdd), f"chars={len(mdd)}")
 expect_json("POST /api/factsheet 非法 mode → 400", "POST", "/api/factsheet", body=dict(CHART, mode="x"), want=400)
+
+# ---------------------------------------------------------------------------
+# AI 解读（/api/ai/status /api/ai/prompt /api/ai/test /api/interpret）
+# 注：这里只测不发起外网请求的路径；真实接口调用需要用户自己的 API Key。
+# ---------------------------------------------------------------------------
+aist = expect_json("GET /api/ai/status", "GET", "/api/ai/status", keys=("service", "provider", "baseUrl", "model", "hasKey", "configured", "maxTokens", "timeout", "providers", "presets", "kinds", "hint"))
+if aist:
+    check("ai.status service=sanming-ai", aist.get("service") == "sanming-ai", f"service={aist.get('service')}")
+    check("ai.status providers 含 openai/anthropic", set(aist.get("providers") or []) >= {"openai", "anthropic"}, f"{aist.get('providers')}")
+    pids = [p.get("id") for p in (aist.get("presets") or []) if isinstance(p, dict)]
+    check("ai.status presets 含 deepseek/ollama/anthropic/custom", all(x in pids for x in ("deepseek", "ollama", "anthropic", "custom")), f"{pids}")
+    kids = [k.get("id") if isinstance(k, dict) else k for k in (aist.get("kinds") or [])]
+    check("ai.status kinds = global/character", kids == ["global", "character"], f"{kids}")
+    check("ai.status 不回显 API Key", not any(k.lower() in ("apikey", "api_key", "key") for k in aist), f"keys={list(aist)}")
+
+pg = expect_json("POST /api/ai/prompt 全局", "POST", "/api/ai/prompt", body=dict(CHART, kind="global"), keys=("ok", "kind", "title", "system", "user", "combined", "suggestedMaxTokens", "disclaimer", "factsheet"))
+if pg:
+    comb = pg.get("combined") or ""
+    check("ai.prompt 全局 combined 含系统指令/事实单/古籍原文", "系统指令" in comb and "排盘事实单" in comb and "可引用古籍原文" in comb, f"chars={len(comb)}")
+    check("ai.prompt 全局带固定声明", bool(pg.get("disclaimer")) and pg.get("disclaimer") in comb, "disclaimer in combined")
+    check("ai.prompt 全局 suggestedMaxTokens=4096", pg.get("suggestedMaxTokens") == 4096, f"{pg.get('suggestedMaxTokens')}")
+    check("ai.prompt 全局标注页面补算", "页面补算" in comb and "补算" in comb, "补算标注")
+    check("ai.prompt 全局含八字/紫微/命卦/星宿小节", all(s in comb for s in ("八字全局", "紫微斗数", "命卦与星宿", "三系统合参")), "小节齐全")
+
+pc = expect_json("POST /api/ai/prompt 角色", "POST", "/api/ai/prompt", body=dict(CHART, kind="character"), keys=("ok", "kind", "title", "system", "user", "combined", "suggestedMaxTokens", "disclaimer", "characterNote"))
+if pc:
+    comb = pc.get("combined") or ""
+    check("ai.prompt 角色含剧名与人物", "大明王朝1566" in comb and "海瑞" in comb and "严嵩" in comb and "张居正" in comb and "吕芳" in comb, f"chars={len(comb)}")
+    check("ai.prompt 角色含 1 主推 + 2 备选要求", "主推" in comb and "备选" in comb, "主推/备选")
+    check("ai.prompt 角色 suggestedMaxTokens=2048", pc.get("suggestedMaxTokens") == 2048, f"{pc.get('suggestedMaxTokens')}")
+    check("ai.prompt 角色 characterNote 非空", bool(pc.get("characterNote")), f"{str(pc.get('characterNote'))[:40]}")
+    check("ai.prompt 角色不夹带古籍原文段", "可引用古籍原文" not in comb, "no quotes")
+
+expect_json("POST /api/ai/prompt 非法 kind → 400", "POST", "/api/ai/prompt", body=dict(CHART, kind="nope"), want=400)
+expect_json("POST /api/ai/prompt 非 JSON → 400", "POST", "/api/ai/prompt", raw="{bad", want=400)
+
+# 不发起外网请求的失败路径（配置错误在调用接口之前就返回 400）
+expect_json("POST /api/interpret 非法 kind → 400", "POST", "/api/interpret", body=dict(CHART, kind="nope"), want=400)
+expect_json("POST /api/interpret 非法 provider → 400", "POST", "/api/interpret", body=dict(CHART, kind="global", ai={"provider": "nope"}), want=400)
+expect_json("POST /api/interpret 非法 Base URL → 400", "POST", "/api/interpret", body=dict(CHART, kind="global", ai={"provider": "openai", "baseUrl": "ftp://x"}), want=400)
+expect_json("POST /api/interpret 含空白 API Key → 400", "POST", "/api/interpret", body=dict(CHART, kind="global", ai={"provider": "openai", "baseUrl": "https://api.deepseek.com/v1", "apiKey": "sk bad"}), want=400)
+expect_json("POST /api/ai/test 非法 provider → 400", "POST", "/api/ai/test", body={"ai": {"provider": "nope"}}, want=400)
 
 # ---------------------------------------------------------------------------
 # /api/meihua

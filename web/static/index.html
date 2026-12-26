@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="三命合参 · 八字、紫微斗数、梅花易数、六爻纳甲的本地交互排盘台">
+  <meta name="description" content="三命合参 · 八字、紫微斗数、梅花易数、六爻纳甲的本地交互排盘台，可选联动 AI 生成命理解读与《大明王朝1566》角色匹配">
   <title>三命合参 · 传统术数排盘台</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/css/styles.css">
@@ -156,7 +156,7 @@
 
             <button class="btn btn-primary btn-block" type="submit" id="chartSubmit">开始排盘</button>
             <p class="form-err" id="chartErr" role="alert" hidden></p>
-            <p class="hint center">出生信息只在本机由 Python 脚本处理，不上传网络。</p>
+            <p class="hint center">出生信息只在本机由 Python 脚本处理，不上传网络；只有你点击结果下方「AI 解读」里的生成按钮时，排盘事实单才会发给你自己设置的 AI 接口。</p>
           </form>
 
           <section class="card querent-panel" id="querentPanel" aria-label="询问者对话" hidden>
@@ -167,7 +167,7 @@
             <div class="q-log" id="qLog" aria-live="polite"></div>
             <div class="q-step" id="qStep"></div>
             <p class="form-err" id="qErr" role="alert" hidden></p>
-            <p class="hint center">出生信息只在本机由 Python 脚本处理，不上传网络；本页未接入 AI，不生成吉凶断语。</p>
+            <p class="hint center">出生信息只在本机由 Python 脚本处理，不上传网络；询问者模式不接入 AI，不生成吉凶断语。</p>
           </section>
         </aside>
 
@@ -175,7 +175,7 @@
           <div class="card empty-state" id="chartEmpty">
             <div class="empty-seal" aria-hidden="true">命</div>
             <h2>排一张命盘，八字与紫微合看</h2>
-            <p>输入出生信息后，由本机 <code>sanming.py</code> 排出四柱八字与紫微斗数命盘：四柱、十神、藏干、大运、流年、十二宫星曜、生年／大限／流年四化与格局结构，全部以脚本输出为准。</p>
+            <p>输入出生信息后，由本机 <code>sanming.py</code> 排出四柱八字与紫微斗数命盘：四柱、十神、藏干、大运、流年、十二宫星曜、生年／大限／流年四化与格局结构，全部以脚本输出为准。结果下方另有「AI 解读」卡片，可联动 AI 本体生成全局解读与《大明王朝1566》角色匹配。</p>
             <div class="empty-actions">
               <button type="button" class="example-btn" data-example="sample1">示例 · 1990-05-15 12:00 男（北京）</button>
               <button type="button" class="example-btn" data-example="sample2">示例 · 1995-08-20 08:30 女</button>
@@ -186,7 +186,7 @@
             <div class="empty-seal" aria-hidden="true">问</div>
             <h2>先聊几句，再排一张命盘</h2>
             <p>在左侧回答几个日常问题（所问事项、历法、出生日期、时间、性别、出生地），页面再把脚本返回的排盘事实整理成一份纯文字摘要，并附上七个辅助信息格子。</p>
-            <p class="hint">本页未接入 AI：不会自动写出断语、结论或建议，摘要只是脚本事实的转写。</p>
+            <p class="hint">询问者模式不接入 AI：不会自动写出断语、结论或建议，摘要只是脚本事实的转写。想要 AI 解读，可切换到全局模式后在结果下方使用「AI 解读」。</p>
           </div>
         </div>
       </div>
@@ -449,7 +449,7 @@
 
   <footer class="site-footer">
     <p>术数属传统文化范畴，非科学预测；本工具输出仅供文化研究与自我反思，不构成医疗、法律、投资、婚恋等决策依据。</p>
-    <p class="muted">三命合参 · sanming-hecan <span id="verText"></span> · 本地运行，不上传出生信息</p>
+    <p class="muted">三命合参 · sanming-hecan <span id="verText"></span> · 本地运行 · 出生信息默认只在本机处理 · AI 解读仅在点击生成时发送给你设置的接口</p>
   </footer>
 
   <div class="mode-gate" id="modeGate" role="dialog" aria-modal="true" aria-labelledby="modeGateTitle">
