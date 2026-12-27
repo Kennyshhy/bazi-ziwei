@@ -1304,6 +1304,48 @@ details.adv > div:first-of-type { margin-top: 10px; }
 .ss-caution b { display: block; font-size: 11.5px; color: var(--gold); margin-bottom: 2px; font-weight: 700; letter-spacing: 0.04em; }
 .ss-note { border-color: color-mix(in srgb, var(--accent) 28%, var(--line)); }
 
+/* ---------- 神煞弹窗：精评 / 古诀 ---------- */
+.ss-sec-fine { border-color: color-mix(in srgb, var(--accent) 34%, var(--line)); }
+.ss-sec-gujue { border-color: color-mix(in srgb, var(--gold) 38%, var(--line)); }
+.ss-fine-text {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 14.5px;
+  line-height: 1.85;
+  color: var(--ink);
+  font-weight: 500;
+}
+.ss-gujue {
+  margin: 0;
+  padding: 10px 13px;
+  border-left: 3px solid var(--gold);
+  background: var(--gold-soft);
+  border-radius: 0 8px 8px 0;
+}
+.ss-gujue p {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 13.5px;
+  line-height: 1.95;
+  color: var(--ink);
+}
+.ss-gujue-note {
+  margin-top: 5px !important;
+  font-size: 11.5px !important;
+  line-height: 1.6 !important;
+  color: var(--ink-3) !important;
+  font-family: inherit !important;
+}
+.ss-gujue cite {
+  display: block;
+  margin-top: 7px;
+  font-size: 11.5px;
+  font-style: normal;
+  color: var(--ink-3);
+  text-align: right;
+  letter-spacing: 0.03em;
+}
+
 .ss-map { display: grid; grid-template-columns: 40px repeat(4, minmax(0, 1fr)); gap: 5px 6px; align-items: stretch; }
 .ss-mlabel { font-size: 11px; color: var(--ink-3); display: flex; align-items: center; justify-content: flex-start; padding-left: 2px; }
 .ss-mhead { text-align: center; font-size: 12px; font-weight: 600; color: var(--ink-2); padding-bottom: 1px; }
@@ -2141,6 +2183,50 @@ html:not([data-mode="global"]) .tab[data-tab]:not([data-tab="chart"]) { display:
   white-space: nowrap;
 }
 .pillar.is-day .pillar-meta { border-top-color: color-mix(in srgb, var(--accent) 30%, var(--line)); }
+
+/* ---------- 柱下神煞 ---------- */
+.pillar-ss {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--line);
+  min-height: 46px;
+}
+.pillar.is-day .pillar-ss { border-top-color: color-mix(in srgb, var(--accent) 30%, var(--line)); }
+.pillar-ss-head {
+  font-size: 10px;
+  color: var(--ink-3);
+  letter-spacing: 0.22em;
+  text-indent: 0.22em;
+}
+.pillar-ss-item {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 1px 6px;
+  margin: 0;
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+  text-align: center;
+  max-width: 100%;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.pillar-ss-item:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pillar-ss-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pillar-ss-none { font-size: 11px; color: var(--ink-3); opacity: 0.75; }
+.ss-under-note { margin-top: 12px; }
 
 /* ---------- 算法补层：格局旺衰 ---------- */
 .enrich-panel {

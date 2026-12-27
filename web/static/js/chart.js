@@ -771,6 +771,149 @@ const SHENSHA_ALIASES = {
   旬空: "空亡/旬空",
 };
 
+// 精评：一句话点出这一神煞最常见的读法（现代通行口径整理，非古籍原文）。
+const SHENSHA_FINE = {
+  天乙贵人: "一生人缘佳，遇事常有人帮扶解围，逢凶化吉，是化险为夷最有力的贵人之星。",
+  天德: "心地仁厚，行事有回旋余地，得先天福德之荫，逢凶易得化解。",
+  月德: "性情温厚平和，一生少灾，易得人和之助，福泽绵长。",
+  文昌: "聪明好学、文采出众，利于读书考试、文书契约与著述表达。",
+  学堂: "求知欲旺、学业根基扎实，宜系统钻研深造，利学术与专业之途。",
+  词馆: "词章口才俱佳，有讲授、论辩与著述之才，利文教传播之业。",
+  将星: "有统御担当之才，能掌事掌权，组织号召力强，居中调度得力。",
+  华盖: "天资聪颖、气质孤高，与艺术、哲学、宗教玄学有缘，宜专精之学。",
+  驿马: "多走动迁移之机，宜外出发展，变动中反而得利，一生多远行机遇。",
+  天医: "与医药养生有缘，对身心健康敏感，宜调养有道，亦可亲近医道之业。",
+  禄神: "主衣禄丰足、自立自强，易得职位与资源之助，身体根基较稳。",
+  金舆: "有车马之福，生活条件优渥，出行多得照应，有安闲富贵之象。",
+  羊刃: "性格刚强、魄力十足，敢冲敢拼、执行力强，为喜用时掌权得利。",
+  劫煞: "易有耗损争夺与突发变化，须防合作竞争之失；格局有制则化为果断冲劲。",
+  灾煞: "主意外波折，出行安全与健康须多留意，谨慎行事、防患未然可解。",
+  亡神: "心思深沉、多谋略机变，然易神思耗损、忧思偏多，宜静心养性。",
+  "桃花/咸池": "人缘魅力俱佳、异性缘旺，利于社交、艺术与表演之途，感情机会较多。",
+  孤辰: "性喜独处、边界感强，宜独立作业与研究；六亲缘分宜主动经营。",
+  寡宿: "性格内敛含蓄，情感多自己消化，宜开朗交友；婚缘宜迟不宜急。",
+  "空亡/旬空": "所落之柱的人事易有起落反复，成败多一波三折，待时而动为宜。",
+  元辰: "情绪起伏较大，易有暗耗与是非摩擦，宜节制冲动、慎防小人。",
+  血刃: "活动出行须注意安全，防外伤见血之事；宜谨慎驾驶、做好运动防护。",
+};
+
+// 古诀：通行传本的古籍条文 / 歌诀，供与查法对照；异文句读或有出入，仅作知识参考。
+const SHENSHA_GUJUE = {
+  天乙贵人: {
+    text: "甲戊庚牛羊，乙己鼠猴乡；丙丁猪鸡位，壬癸兔蛇藏；六辛逢虎马，此是贵人方。",
+    source: "《三命通会·论天乙贵人》（通行传本）",
+  },
+  天德: {
+    text: "正丁二坤中，三壬四辛同；五乾六甲上，七癸八艮逢；九丙十居乙，子巽丑庚中。",
+    note: "坤＝申、巽＝巳、乾＝亥、艮＝寅，以四维卦代四支。",
+    source: "《三命通会·论天月德》（通行传本）",
+  },
+  月德: {
+    text: "寅午戌月在丙，申子辰月在壬，亥卯未月在甲，巳酉丑月在庚。",
+    source: "《三命通会·论天月德》（通行传本）",
+  },
+  文昌: {
+    text: "甲乙巳午报君知，丙戊申宫丁己鸡；庚猪辛鼠壬逢虎，癸人见卯入云梯。",
+    source: "《三命通会·文昌贵人歌》（通行传本）",
+  },
+  学堂: {
+    text: "学堂者，五行长生之宫；人命得之，主聪明智巧，文章显达。",
+    source: "《三命通会·论学堂词馆》（通行传本大意）",
+  },
+  词馆: {
+    text: "词馆者，五行临官之宫；人命得之，主翰苑词章，论辩出众。",
+    source: "《三命通会·论学堂词馆》（通行传本大意）",
+  },
+  将星: {
+    text: "将星文武两相宜，禄重权高足可知。",
+    source: "《三命通会·论将星》（通行传本）",
+  },
+  华盖: {
+    text: "华盖者，喻如宝盖；华盖逢空，偏宜僧道。",
+    note: "华盖取三合墓辰：寅午戌见戌、申子辰见辰、巳酉丑见丑、亥卯未见未。",
+    source: "《三命通会·论华盖》（通行传本）",
+  },
+  驿马: {
+    text: "驿马者，三合冲辰也。马头带剑，威镇边疆。",
+    source: "《三命通会·论驿马》（通行传本）",
+  },
+  天医: {
+    text: "天医者，月支之前一辰：正月生见丑，二月生见寅，三月生见卯，余仿此。",
+    source: "《三命通会·论天医》（通行传本）",
+  },
+  禄神: {
+    text: "甲禄在寅，乙禄在卯；丙戊禄在巳，丁己禄在午；庚禄在申，辛禄在酉；壬禄在亥，癸禄在子。",
+    source: "《三命通会·论禄》（通行传本）",
+  },
+  金舆: {
+    text: "金舆者，禄前二辰是也；舆者车也，乃富贵乘车之象。",
+    source: "《三命通会·论金舆》（通行传本大意）",
+  },
+  羊刃: {
+    text: "羊刃者，禄前一位是也。",
+    source: "《三命通会·论羊刃》（通行传本）",
+  },
+  劫煞: {
+    text: "劫者，夺也；自外夺之之谓劫。",
+    note: "劫煞取三合五行绝位：申子辰见巳、寅午戌见亥、巳酉丑见寅、亥卯未见申。",
+    source: "《三命通会·论劫煞》（通行传本）",
+  },
+  灾煞: {
+    text: "灾煞者，三合旺神之对冲也。",
+    note: "申子辰见午、寅午戌见子、巳酉丑见卯、亥卯未见酉。",
+    source: "《三命通会·论灾煞》（通行传本大意）",
+  },
+  亡神: {
+    text: "亡神者，三合临官之位也；主心机深巧，亦主暗耗不宁。",
+    note: "申子辰见亥、寅午戌见巳、巳酉丑见申、亥卯未见寅。",
+    source: "《三命通会·论亡神》（通行传本大意）",
+  },
+  "桃花/咸池": {
+    text: "寅午戌兔从茅里出，申子辰鸡叫乱人伦；巳酉丑跃马南方走，亥卯未鼠子两头窜。",
+    source: "《渊海子平·咸池歌》（通行传本）",
+  },
+  孤辰: {
+    text: "亥子丑人，寅为孤辰。",
+    source: "《三命通会·论孤辰寡宿》（通行传本）",
+  },
+  寡宿: {
+    text: "亥子丑人，戌为寡宿。",
+    source: "《三命通会·论孤辰寡宿》（通行传本）",
+  },
+  "空亡/旬空": {
+    text: "甲子旬中无戌亥，甲戌旬中无申酉；甲申旬中无午未，甲午旬中无辰巳；甲辰旬中无寅卯，甲寅旬中无子丑。",
+    source: "《渊海子平·论空亡》（通行传本）",
+  },
+  元辰: {
+    text: "元辰者，大耗也。",
+    source: "《三命通会·论元辰》（通行传本）",
+  },
+  // 血刃：早期经典未检得专条，不设古诀条目，弹窗回退为「未检得专条」说明。
+};
+
+function shenshaClassicsOf(name) {
+  if (SHENSHA_FINE[name] || SHENSHA_GUJUE[name]) {
+    return { fine: SHENSHA_FINE[name] || "", gujue: SHENSHA_GUJUE[name] || null };
+  }
+  const alias = SHENSHA_ALIASES[name];
+  if (alias) return { fine: SHENSHA_FINE[alias] || "", gujue: SHENSHA_GUJUE[alias] || null };
+  return { fine: "", gujue: null };
+}
+
+// 按柱位归组：返回 { year:[idx], month:[idx], day:[idx], hour:[idx] }，
+// 同一神煞可落多柱（如天乙贵人见于年支、日支），同一柱内按去重保序。
+function shenshaByPillar(shensha) {
+  const map = { year: [], month: [], day: [], hour: [] };
+  shensha.forEach((entry, i) => {
+    parseShenshaWhere(entry.where).forEach((label) => {
+      const pos = SHENSHA_POS[label];
+      if (!pos) return;
+      if (!map[pos.key].includes(i)) map[pos.key].push(i);
+    });
+  });
+  return map;
+}
+
 const SHENSHA_DISCLAIMER = "神煞只作旁证，不单独断吉凶；吉凶须服从格局与用神（技能口径 references/bazi.md §8）。";
 
 const SHENSHA_POS = {
@@ -882,12 +1025,15 @@ function openShenshaModal(entry) {
   const bazi = (state.data && state.data.bazi) || {};
   const pillars = bazi.pillars || {};
   const info = shenshaInfoOf(entry.name);
+  const classics = shenshaClassicsOf(entry.name);
   const { hits, unknown } = resolveShenshaHits(entry, bazi);
   const kind = info ? info.kind : "未分类";
   const what = info
     ? info.what
     : `本页暂未收录「${entry.name}」的通行释义；可先参考脚本给出的查法，并结合四柱全局参看。`;
   const caution = info && info.caution ? info.caution : "";
+  const fine = classics.fine || "本页暂未收录这一神煞的精评；可先参考查法与作用，并结合四柱全局参看。";
+  const gujue = classics.gujue;
 
   const posSummary = hits.length
     ? `四柱共 8 个字位（4 天干 + 4 地支）；本盘「${entry.name}」落在其中 ${hits.length} 处：${hits.map((h) => `${h.pillarLabel}·${h.label}（${h.char || "—"}）`).join("、")}。`
@@ -918,10 +1064,29 @@ function openShenshaModal(entry) {
       <span class="tag tag-soft">本盘 ${hits.length} 处</span>
     </div>
 
+    <section class="ss-sec ss-sec-fine">
+      <div class="ss-sec-title">精评 <small>一句话读法 · 现代通行口径整理</small></div>
+      <p class="ss-fine-text">${esc(fine)}</p>
+      ${caution ? `<p class="ss-caution"><b>别过度延伸</b>${esc(caution)}</p>` : ""}
+    </section>
+
+    <section class="ss-sec ss-sec-gujue">
+      <div class="ss-sec-title">古诀 <small>通行传本 · 句读或有异文</small></div>
+      ${gujue
+        ? `<blockquote class="ss-gujue"><p>${esc(gujue.text)}</p>${gujue.note ? `<p class="ss-gujue-note">${esc(gujue.note)}</p>` : ""}<cite>——${esc(gujue.source)}</cite></blockquote>`
+        : '<p class="ss-text">本包古籍库未检得这一神煞的古诀专条；此星多见于后世命书与民间歌诀，取法可参考下方查法。</p>'}
+      <p class="ss-fine">古诀文字取通行传本，与各流派所见或有异文；以本页脚本查法口径为准，仅作对照参考。</p>
+    </section>
+
+    <section class="ss-sec">
+      <div class="ss-sec-title">查法 <small>脚本口径</small></div>
+      <p class="ss-text"><b>${esc(entry.how || "—")}</b>${whereLine ? `；${whereLine}` : ""}</p>
+      <p class="ss-fine">查法原样取自脚本 shensha 输出，说明这一神煞按什么规则取用。</p>
+    </section>
+
     <section class="ss-sec">
       <div class="ss-sec-title">作用 <small>通行释义 · 非古籍原文</small></div>
       <p class="ss-text">${esc(what)}</p>
-      ${caution ? `<p class="ss-caution"><b>别过度延伸</b>${esc(caution)}</p>` : ""}
       <p class="ss-fine">本包（assets/classics）未检得神煞专条原文；以上为现代通行释义整理，仅供理解术语，不是古籍原文。</p>
     </section>
 
@@ -932,12 +1097,6 @@ function openShenshaModal(entry) {
       ${hitsHtml}
       ${unknownNote}
       <p class="ss-fine">高亮格为脚本标注的神煞所落字位；宫位取通行说法，只帮助定位，不作断语。</p>
-    </section>
-
-    <section class="ss-sec">
-      <div class="ss-sec-title">查法 <small>脚本口径</small></div>
-      <p class="ss-text"><b>${esc(entry.how || "—")}</b>${whereLine ? `；${whereLine}` : ""}</p>
-      <p class="ss-fine">查法原样取自脚本 shensha 输出，说明这一神煞按什么规则取用。</p>
     </section>
 
     <section class="ss-sec ss-note">
@@ -951,16 +1110,22 @@ function openShenshaModal(entry) {
     `神煞 · ${entry.name}`,
     `传统归类（通行）：${kind}；只作旁证，不单独断吉凶。`,
     "",
+    "【精评（一句话读法，现代通行口径整理）】",
+    fine,
+    ...(caution ? [`别过度延伸：${caution}`] : []),
+    "",
+    "【古诀（通行传本，句读或有异文）】",
+    gujue ? `${gujue.text}\n——${gujue.source}${gujue.note ? `\n（${gujue.note}）` : ""}` : "本包古籍库未检得这一神煞的古诀专条。",
+    "",
+    "【查法（脚本口径）】",
+    `${entry.how || "—"}${entry.where ? `；本盘${entry.where}` : ""}`,
+    "",
     "【作用（通行释义，非古籍原文）】",
     what,
-    ...(caution ? [`别过度延伸：${caution}`] : []),
     "",
     "【在全局的位置】",
     posSummary,
     ...hits.map((h) => `- ${h.pillarLabel} · ${h.label} ${h.char || "—"}${h.element ? `（${h.element}）` : ""}${h.role ? `；宫位（通行）：${h.role}` : ""}；${shenshaHitContext(h)}`),
-    "",
-    "【查法（脚本口径）】",
-    `${entry.how || "—"}${entry.where ? `；本盘${entry.where}` : ""}`,
     "",
     "【读法提示】",
     SHENSHA_DISCLAIMER,
@@ -1186,6 +1351,10 @@ function renderBaziCard(data) {
   // 后端算法补层（可能缺失或 available:false，全部按可选处理）
   const enrich = bz.enrich && bz.enrich.available !== false ? bz.enrich : null;
 
+  // 神煞：先解析并按柱位归组，用于在各柱下方分列展示
+  const shensha = (bz.shensha || []).map(parseShensha).filter((x) => x.name);
+  const pillarSS = shenshaByPillar(shensha);
+
   // 四柱
   const pillarHtml = PILLAR_DEFS.map(([key, label]) => {
     const p = pillars[key] || {};
@@ -1198,6 +1367,17 @@ function renderBaziCard(data) {
       enrich.xingyun && enrich.xingyun[short] ? ["星运", enrich.xingyun[short]] : null,
       enrich.nayin && enrich.nayin[short] ? ["纳音", enrich.nayin[short]] : null,
     ].filter(Boolean) : [];
+    const ssIdxs = pillarSS[key] || [];
+    const ssHtml = `<div class="pillar-ss" role="group" aria-label="${esc(label)}神煞">
+      <div class="pillar-ss-head">神煞</div>
+      ${ssIdxs.length
+        ? ssIdxs.map((i) => {
+            const x = shensha[i];
+            const tip = x.how ? `${x.name} · 查法：${x.how}` : x.name;
+            return `<button type="button" class="pillar-ss-item" data-shensha-idx="${i}" data-tip="${esc(tip)}" aria-haspopup="dialog" aria-label="查看${esc(x.name)}的精评、古诀与查法">${esc(x.name)}</button>`;
+          }).join("")
+        : '<span class="pillar-ss-none">—</span>'}
+    </div>`;
     return `<div class="pillar${key === "day" ? " is-day" : ""}">
       <div class="pillar-label">${esc(label)}</div>
       <div class="pillar-shishen">${esc(p.shishen || "—")}</div>
@@ -1208,6 +1388,7 @@ function renderBaziCard(data) {
         return `<span class="cg ${c ? "bg-" + c + " el-" + c : ""}">${esc(t)}</span>`;
       }).join("")}</div>
       ${metaItems.length ? `<div class="pillar-meta">${metaItems.map(([k, v]) => `<span>${esc(k)} ${esc(v)}</span>`).join("")}</div>` : ""}
+      ${ssHtml}
     </div>`;
   }).join("");
 
@@ -1258,9 +1439,6 @@ function renderBaziCard(data) {
   }).join("");
   const kwBranches = kw.branches || [];
   const kwHits = kw.hits || [];
-
-  // 神煞
-  const shensha = (bz.shensha || []).map(parseShensha).filter((x) => x.name);
 
   // 大运
   const curApprox = dayun.current_approx || {};
@@ -1328,12 +1506,9 @@ function renderBaziCard(data) {
       </div>
     </div>
 
-    <div class="panel" style="margin-top:14px">
-      <div class="panel-title">神煞 <small>${shensha.length} 项${shensha.length ? " · 点击看作用与全局位置" : ""}</small></div>
-      ${shensha.length
-        ? `<div class="chips">${shensha.map((x, i) => `<button type="button" class="chip chip-rel chip-btn" data-shensha-idx="${i}"${x.how ? ` data-tip="${esc(x.how)}"` : ""} aria-haspopup="dialog" aria-label="查看${esc(x.name)}神煞的作用与在全局的位置${x.where ? `（${esc(x.where)}）` : ""}"><b>${esc(x.name)}</b>${x.where ? `<small>${esc(x.where)}</small>` : ""}<span class="chip-go" aria-hidden="true">›</span></button>`).join("")}</div>`
-        : '<span class="empty-inline">脚本未列出神煞</span>'}
-    </div>
+    <p class="note-line ss-under-note">${shensha.length
+      ? `神煞共 ${shensha.length} 项，已按柱位分列于四柱下方；点击柱下神煞名，可查看精评 · 古诀 · 查法。`
+      : "脚本未列出神煞。"}</p>
 
     <div class="panel" style="margin-top:14px">
       <div class="panel-title">大运 <small>${esc(dayunSub)}</small></div>
