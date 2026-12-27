@@ -27,3 +27,41 @@ jobs:
 
       - name: Run test suite (stdlib only)
         run: python -m unittest discover -s tests -v
+
+  desktop-windows:
+    name: windows · 桌面应用打包与冒烟
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install build dependencies
+        run: python -m pip install "pyinstaller>=6.11" "pywebview>=6"
+
+      - name: Build onedir desktop app
+        run: python web/tools/build_exe.py
+
+      - name: Smoke test packaged exe (CLI mode)
+        shell: pwsh
+        run: |
+          $exe = "dist/sanming-hecan/sanming-hecan.exe"
+          if (-not (Test-Path $exe)) { throw "未找到打包产物：$exe" }
+          $p = Start-Process -FilePath $exe -ArgumentList "--no-gui","--port","8791" -PassThru
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              Start-Sleep -Milliseconds 500
+              try {
+                $r = Invoke-WebRequest "http://127.0.0.1:8791/api/health" -UseBasicParsing -TimeoutSec 2
+                if ($r.StatusCode -eq 200) { $ready = $true; break }
+              } catch {}
+            }
+            if (-not $ready) { throw "打包后的服务未就绪" }
+            python web/tools/smoke_api.py http://127.0.0.1:8791
+            if ($LASTEXITCODE -ne 0) { throw "smoke_api.py 未通过" }
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          }

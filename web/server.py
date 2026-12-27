@@ -6,7 +6,7 @@
     python server.py                 # 默认 http://127.0.0.1:8765
     python server.py --port 9000 --open
 
-本服务只监听本机回环地址，所有排盘/起卦都通过子进程调用技能脚本
+本服务只监听本机回环地址，所有排盘/起卦都由进程内引擎（engine.py）调用技能脚本
 scripts/sanming.py 完成；前端为纯静态资源。
 
 可选 AI 解读：页面点击「生成 AI 解读 / 角色匹配」时，本服务会把排盘事实单
@@ -25,10 +25,7 @@ import argparse
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
 import threading
 import traceback
 import webbrowser
@@ -38,34 +35,15 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 import ai as ai_mod
+import engine
 import posters
+from app_paths import FROZEN, repo_root, static_dir
 from supplement import compute_supplement
 
-BASE_DIR = Path(__file__).resolve().parent
-
-# 冻结模式（PyInstaller 打成的 exe）：静态资源、脚本与数据都在解包目录 _MEIPASS 里，
-# 目录布局与仓库一致（web/static、web/templates、scripts/、assets/）。
-FROZEN = bool(getattr(sys, "frozen", False))
-BUNDLE_DIR: Path | None = None
-if FROZEN:
-    _meipass = getattr(sys, "_MEIPASS", None)
-    BUNDLE_DIR = Path(_meipass).resolve() if _meipass else BASE_DIR
-
-
-def _default_repo_dir() -> Path:
-    if BUNDLE_DIR is not None:
-        return BUNDLE_DIR  # exe 内：按仓库布局打包在 _MEIPASS 中
-    env = os.environ.get("SANMING_DIR")
-    if env:
-        return Path(env)
-    parent = BASE_DIR.parent
-    if (parent / "scripts" / "sanming.py").exists():
-        return parent  # web/ 位于技能仓库内
-    return parent / "repo" / "bazi-ziwei"  # web/ 与 repo/bazi-ziwei 并列
-
-
-REPO_DIR = _default_repo_dir().resolve()
-STATIC_DIR = ((BUNDLE_DIR / "web" / "static") if BUNDLE_DIR is not None else (BASE_DIR / "static")).resolve()
+# 冻结（PyInstaller onedir）时资源在解包目录 _internal/ 里，布局与仓库一致；
+# 源码运行时就是 web/ 的上一级仓库根目录。判断集中在 app_paths.py。
+REPO_DIR = repo_root()
+STATIC_DIR = static_dir()
 SANMING = REPO_DIR / "scripts" / "sanming.py"
 CLASSICS_DIR = REPO_DIR / "assets" / "classics"
 
@@ -236,105 +214,11 @@ def _friendly_error(stderr: str, stdout: str) -> str:
 
 
 def run_sanming(args: list[str], timeout: int = 90) -> tuple[bool, str, str]:
-    if not SANMING.exists():
-        return False, "", f"找不到技能脚本：{SANMING}（请把 web/ 放在技能仓库内，或把仓库克隆到 web 的上一级 repo/bazi-ziwei，或设置环境变量 SANMING_DIR）"
-    env = dict(os.environ)
-    env["PYTHONUTF8"] = "1"
-    env["PYTHONIOENCODING"] = "utf-8"
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    if FROZEN:
-        return _run_sanming_frozen(args, timeout, env)
-    cmd = [sys.executable, "-X", "utf8", str(SANMING), *args]
-    kwargs: dict = dict(
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-        env=env,
-        cwd=str(BASE_DIR),
-    )
-    if os.name == "nt":
-        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    try:
-        proc = subprocess.run(cmd, **kwargs)
-    except subprocess.TimeoutExpired:
-        return False, "", "排盘脚本运行超时（超过 %d 秒）" % timeout
-    except OSError as exc:
-        return False, "", f"无法启动 Python 脚本：{exc}"
-    return proc.returncode == 0, proc.stdout or "", proc.stderr or ""
+    """在当前进程内调用 scripts/sanming.py（见 engine.py），返回 (ok, stdout, stderr)。
 
-
-def _kill_process_tree(proc: subprocess.Popen) -> None:
-    """超时后连同子孙进程一起结束（PyInstaller onefile 的 exe 还会再派生真正的解释器子进程）。"""
-    if os.name == "nt":
-        try:
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                capture_output=True,
-                timeout=15,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-        except (OSError, subprocess.SubprocessError):
-            pass
-    try:
-        proc.kill()
-    except OSError:
-        pass
-    try:
-        proc.wait(timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        pass
-
-
-def _run_sanming_frozen(args: list[str], timeout: int, env: dict) -> tuple[bool, str, str]:
-    """exe（冻结）模式：重新拉起本 exe 的 `--sanming-child` 子进程运行 scripts/sanming.py。
-
-    冻结后 sys.executable 是 exe 本身，不能再拼 "-X utf8 script.py" 调用 Python；
-    子进程把 stdout / stderr 写到环境变量指定的文件（windowed 构建下标准流为 None，
-    无法用管道回传），超时与报错语义与源码模式一致。超时用 taskkill /T 结束整棵进程树，
-    避免只杀到 onefile 的引导进程而留下孤儿解释器进程与临时解包目录。
+    `timeout` 仅为兼容旧调用保留：脚本是纯计算、不做阻塞 I/O，进程内无需强杀。
     """
-    try:
-        tmpdir = tempfile.mkdtemp(prefix="sanming-hecan-")
-    except OSError as exc:
-        return False, "", f"无法创建临时目录：{exc}"
-    out_path = os.path.join(tmpdir, "stdout.txt")
-    err_path = os.path.join(tmpdir, "stderr.txt")
-    child_env = dict(env)
-    child_env["SANMING_CHILD_OUT"] = out_path
-    child_env["SANMING_CHILD_ERR"] = err_path
-    cmd = [sys.executable, "--sanming-child", *args]
-    popen_kwargs: dict = dict(env=child_env, cwd=str(BUNDLE_DIR or BASE_DIR))
-    if os.name == "nt":
-        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    ok = False
-    out = ""
-    err = ""
-    rc: int | None = None
-    try:
-        proc = subprocess.Popen(cmd, **popen_kwargs)
-        try:
-            rc = proc.wait(timeout=timeout)
-            ok = rc == 0
-        except subprocess.TimeoutExpired:
-            _kill_process_tree(proc)
-            err = "排盘脚本运行超时（超过 %d 秒）" % timeout
-    except OSError as exc:
-        err = f"无法启动内置排盘进程：{exc}"
-    else:
-        try:
-            with open(out_path, "r", encoding="utf-8", errors="replace") as f:
-                out = f.read()
-            with open(err_path, "r", encoding="utf-8", errors="replace") as f:
-                err = f.read()
-        except OSError:
-            pass
-        if not ok and not err and not out and rc not in (None, 0):
-            err = f"内置排盘进程异常退出（返回码 {rc}）"
-    finally:
-        shutil.rmtree(tmpdir, ignore_errors=True)
-    return ok, out, err
+    return engine.run(SANMING, args, timeout=timeout)
 
 
 def _run_json(args: list[str]) -> dict:
@@ -887,11 +771,11 @@ class Handler(BaseHTTPRequestHandler):
 # 启动
 # ---------------------------------------------------------------------------
 
-class _HTTPServer(ThreadingHTTPServer):
-    """本机服务实例。
+class _LocalHTTPServer(ThreadingHTTPServer):
+    """本机回环服务实例：Windows 下关闭 SO_REUSEADDR。
 
-    Windows 下不用 SO_REUSEADDR：默认值（1）会让两个进程同时绑同一端口，
-    桌面窗口模式的端口顺延探测就会失效。请求线程沿用 ThreadingHTTPServer
+    默认的 allow_reuse_address=1 在 Windows 上允许两个进程同时绑同一端口，
+    端口占用判断与桌面模式的端口顺延都会失效。请求线程沿用 ThreadingHTTPServer
     默认的守护线程（daemon_threads=True），关窗退出不等待在途请求。
     """
 
@@ -910,23 +794,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default="127.0.0.1", help="监听地址（默认仅本机 127.0.0.1）")
     parser.add_argument("--port", type=int, default=8765, help="端口（默认 8765）")
     parser.add_argument("--open", action="store_true", help="启动后自动打开浏览器")
-    parser.add_argument("--no-open", action="store_true", help="不自动打开浏览器（exe 桌面窗口模式默认会自动打开一次）")
+    parser.add_argument("--no-open", action="store_true", help="不自动打开系统浏览器（仅 --open 生效）")
     gui_group = parser.add_mutually_exclusive_group()
-    gui_group.add_argument("--gui", action="store_true", help="用桌面小窗口托管服务（exe 双击默认启用）")
-    gui_group.add_argument("--no-gui", action="store_true", help="强制命令行模式（exe 内不弹桌面窗口，适合脚本调用）")
+    gui_group.add_argument("--gui", action="store_true", help="打开桌面应用窗口（Edge WebView2；exe 双击默认启用）")
+    gui_group.add_argument("--no-gui", action="store_true", help="强制命令行模式（exe 内不开窗口，适合脚本 / CI 调用）")
     parser.add_argument("--verbose", action="store_true", help="输出请求日志与错误堆栈")
     args = parser.parse_args(argv)
     VERBOSE = args.verbose
     use_gui = args.gui or (FROZEN and not args.no_gui)
 
     def _fatal(message: str) -> int:
-        if use_gui or (FROZEN and sys.stdout is None):
+        # 只有无控制台的 windowed 构建才弹系统消息框；源码 / 命令行模式照常打印后退出 1
+        if sys.stdout is None or sys.stderr is None:
             try:
                 import desktop
                 desktop.show_error("三命合参", message)
-                return 1
             except Exception:
                 pass
+            return 1
         print(message)
         return 1
 
@@ -944,13 +829,13 @@ def main(argv: list[str] | None = None) -> int:
         return _fatal(f"找不到前端文件：{STATIC_DIR / 'index.html'}")
 
     port = args.port
-    httpd: _HTTPServer | None = None
+    httpd: _LocalHTTPServer | None = None
     if use_gui:
         # 桌面窗口模式：默认端口被占时自动往后试几个端口
         last_exc: Exception | None = None
         for candidate in range(args.port, min(args.port + 10, 65536)):
             try:
-                httpd = _HTTPServer((args.host, candidate), Handler)
+                httpd = _LocalHTTPServer((args.host, candidate), Handler)
                 break
             except (OSError, OverflowError) as exc:
                 last_exc = exc
@@ -958,7 +843,7 @@ def main(argv: list[str] | None = None) -> int:
             return _fatal(f"无法监听 {args.host}:{args.port} —— {last_exc}\n端口可能已被占用，请换一个端口：--port 8766")
     else:
         try:
-            httpd = _HTTPServer((args.host, args.port), Handler)
+            httpd = _LocalHTTPServer((args.host, args.port), Handler)
         except (OSError, OverflowError) as exc:
             print(f"无法监听 {args.host}:{args.port} —— {exc}")
             print("端口可能已被占用，请换一个端口：python server.py --port 8766")
@@ -969,28 +854,21 @@ def main(argv: list[str] | None = None) -> int:
     url = f"http://{shown_host}:{port}/"
 
     if use_gui:
-        gui_err: Exception | None = None
         try:
             import desktop
-            return desktop.run_gui(httpd, url, version=skill_version(), open_browser=not args.no_open)
-        except Exception as exc:  # tkinter 不可用 / 窗口初始化失败等
-            gui_err = exc
-        if FROZEN and (sys.stdout is None or sys.stderr is None):
-            # windowed 构建没有控制台：弹原生消息框后退出，避免留下一个看不见的服务进程
-            try:
-                import desktop
-                desktop.show_error(
-                    "三命合参",
-                    f"桌面窗口不可用：{gui_err}\n\n可用命令行方式运行：sanming-hecan.exe --no-gui --port 8766",
-                )
-            except Exception:
-                pass
+            return desktop.run_app(httpd, url, version=skill_version(), debug=args.verbose)
+        except Exception as exc:  # pywebview / WebView2 不可用或窗口初始化失败
+            if VERBOSE:
+                traceback.print_exc()
             try:
                 httpd.server_close()
             except Exception:
                 pass
-            return 1
-        print(f"桌面窗口不可用（{gui_err}），改用命令行模式。")
+            return _fatal(
+                f"无法打开桌面窗口：{exc}\n\n"
+                "请确认已安装 Microsoft Edge WebView2 运行时（Windows 11 自带），\n"
+                "或改用命令行方式运行：sanming-hecan.exe --no-gui --port 8766"
+            )
 
     print("=" * 56)
     print("  三命合参 · 可交互排盘台")
@@ -1010,53 +888,5 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _sanming_child(argv: list[str]) -> int:
-    """冻结 exe 的内部子进程入口：以子进程方式运行 scripts/sanming.py。
-
-    由 _run_sanming_frozen() 以 `exe --sanming-child <sanming 参数...>` 调用；
-    stdout / stderr 写入环境变量 SANMING_CHILD_OUT / SANMING_CHILD_ERR 指定的文件
-    （windowed 构建下标准流为 None，无法用管道回传）。
-    """
-    out_path = os.environ.pop("SANMING_CHILD_OUT", "")
-    err_path = os.environ.pop("SANMING_CHILD_ERR", "")
-    out_fh = err_fh = None
-    if sys.stdout is None:
-        sys.stdout = open(os.devnull, "w", encoding="utf-8")
-    if sys.stderr is None:
-        sys.stderr = open(os.devnull, "w", encoding="utf-8")
-    try:
-        if out_path:
-            out_fh = open(out_path, "w", encoding="utf-8", errors="replace")
-            sys.stdout = out_fh
-        if err_path:
-            err_fh = open(err_path, "w", encoding="utf-8", errors="replace")
-            sys.stderr = err_fh
-        import runpy
-        sys.argv = [str(SANMING), *argv]
-        runpy.run_path(str(SANMING), run_name="__main__")
-        return 0
-    except SystemExit as exc:
-        code = exc.code
-        if isinstance(code, int):
-            return code
-        if code is None:
-            return 0
-        print(str(code), file=sys.stderr)
-        return 1
-    except BaseException:  # noqa: BLE001
-        traceback.print_exc()
-        return 1
-    finally:
-        for fh in (out_fh, err_fh):
-            if fh is not None:
-                try:
-                    fh.flush()
-                    fh.close()
-                except OSError:
-                    pass
-
-
 if __name__ == "__main__":
-    if len(sys.argv) >= 2 and sys.argv[1] == "--sanming-child":
-        raise SystemExit(_sanming_child(sys.argv[2:]))
     raise SystemExit(main())

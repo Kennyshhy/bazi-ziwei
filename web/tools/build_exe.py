@@ -1,18 +1,25 @@
-"""把网页版打包成 Windows 单文件 exe（PyInstaller；赠 3 秒启动、双击即用）。
+# -*- coding: utf-8 -*-
+"""把网页版打包成 Windows 桌面应用（PyInstaller onedir + pywebview / Edge WebView2）。
 
-用法：python web/tools/build_exe.py [--onedir] [--console] [--no-icon]
+用法：python web/tools/build_exe.py [--console] [--no-icon] [--clean-only]
 
-  --onedir     打成目录版（dist/sanming-hecan/ 整个文件夹），启动更快、便于排查
-  --console    保留控制台窗口（默认 windowed：双击不弹黑框，由桌面小窗口托管）
-  --no-icon    不使用 web/static/favicon.ico 作为 exe 图标
+默认产物：dist/sanming-hecan/  （整个文件夹就是绿色版软件，拷走即可用）
+    dist/sanming-hecan/sanming-hecan.exe   双击打开应用窗口（无控制台）
+    dist/sanming-hecan/_internal/          运行所需的 Python 运行时与资源
 
-默认产物：dist/sanming-hecan.exe（取消控制台窗口，双击后弹出小窗口并自动打开浏览器）。
-需要先安装打包工具（仅打包时需要，运行 exe 的机器不需要 Python）：
-    python -m pip install "pyinstaller>=6.11"
+为什么用 onedir 而不是 onefile：
+- onefile 每次启动都要把整包解压到 %TEMP%\\_MEIxxxx，慢且会残留临时目录；
+- onedir 直接就地运行，启动快，排盘引擎（web/engine.py）也在进程内运行，不再派生第二个进程。
+
+构建依赖（仅打包机需要；运行机器不需要 Python，也不需要安装本脚本的依赖）：
+    python -m pip install "pyinstaller>=6.11" "pywebview>=6"
+打包机需 Python 3.10+（脚本用了 sys.stdlib_module_names）。
+运行机器需要 Microsoft Edge WebView2 运行时（Windows 11 自带；Windows 10 可装 Evergreen 运行时）。
 """
 import importlib.util
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -75,9 +82,9 @@ VSVersionInfo(
 def script_hidden_imports() -> list:
     """scripts/ 与 scripts/lib/ 用到的标准库顶层模块名。
 
-    这些脚本由 exe 的 --sanming-child 子进程用 runpy 在运行时加载，PyInstaller
-    静态分析看不到它们的 import 语句，必须显式 --hidden-import（如 liuyao_core 的
-    secrets、calendar_core 的 bisect），否则子进程会 ModuleNotFoundError。
+    scripts/sanming.py 由 web/engine.py 在运行时按文件路径动态加载（importlib），
+    PyInstaller 的静态分析看不到它的 import 语句，必须显式 --hidden-import
+    （如 liuyao_core 的 secrets、calendar_core 的 bisect），否则冻结后 ModuleNotFoundError。
     """
     own = {"bazi_core", "bazi_view", "bazi_enrich", "ziwei_core", "meihua_core",
            "liuyao_core", "tree_text", "calendar_core"}
@@ -95,7 +102,7 @@ def script_hidden_imports() -> list:
 
 
 def data_args() -> list:
-    """--add-data 列表：按仓库布局把运行所需的静态资源打进解包目录 _MEIPASS。"""
+    """--add-data 列表：按仓库布局把运行所需的静态资源放进解包目录（onedir 的 _internal/）。"""
     pairs = [
         (ROOT / "web" / "static", "web/static"),
         (ROOT / "web" / "templates", "web/templates"),
@@ -106,7 +113,7 @@ def data_args() -> list:
     args = []
     for src, dest in pairs:
         args += ["--add-data", f"{src}{os.pathsep}{dest}"]
-    # scripts/lib 的 .py 必须作为源码文件放在 _MEIPASS/scripts/lib 下运行
+    # scripts/lib 的 .py 必须作为源码文件放在 _internal/scripts/lib 下由 engine.py 加载
     # （它们靠 __file__ 上溯三级找 assets/，不能编译进 PYZ）。
     for py in sorted((ROOT / "scripts" / "lib").glob("*.py")):
         args += ["--add-data", f"{py}{os.pathsep}scripts/lib"]
@@ -117,21 +124,21 @@ def main(argv: list) -> int:
     if "-h" in argv or "--help" in argv:
         print(__doc__)
         return 0
-    unknown = [a for a in argv if a not in ("--onedir", "--console", "--no-icon")]
+    unknown = [a for a in argv if a not in ("--console", "--no-icon")]
     if unknown:
         print("未知参数：", " ".join(unknown))
-        print("用法：python web/tools/build_exe.py [--onedir] [--console] [--no-icon]")
+        print("用法：python web/tools/build_exe.py [--console] [--no-icon]")
         return 2
     if sys.platform != "win32":
         print("build_exe.py 只能在 Windows 上运行（PyInstaller 不能跨平台构建）。")
         return 1
-    if importlib.util.find_spec("PyInstaller") is None:
-        print("未安装 PyInstaller。请先执行：")
-        print('    python -m pip install "pyinstaller>=6.11"')
+    missing = [name for name in ("PyInstaller", "webview") if importlib.util.find_spec(name) is None]
+    if missing:
+        print("缺少构建依赖：" + "、".join(missing) + "。请先执行：")
+        print('    python -m pip install "pyinstaller>=6.11" "pywebview>=6"')
         print("（PyPI 访问不畅时可加 -i https://mirrors.aliyun.com/pypi/simple/）")
         return 1
 
-    onedir = "--onedir" in argv
     console = "--console" in argv
     no_icon = "--no-icon" in argv
 
@@ -144,15 +151,22 @@ def main(argv: list) -> int:
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm", "--clean", "--noupx",
-        "--onedir" if onedir else "--onefile",
+        "--onedir",
         "--console" if console else "--windowed",
         "--name", APP_NAME,
         "--paths", str(ROOT / "web"),
         "--hidden-import", "desktop",
+        "--hidden-import", "engine",
+        "--hidden-import", "app_paths",
+        "--hidden-import", "webview.platforms.edgechromium",
+        "--hidden-import", "webview.platforms.winforms",
+        "--hidden-import", "webview.platforms.win32",
+        "--hidden-import", "clr",
         "--version-file", str(version_file),
         "--distpath", str(DIST_DIR),
         "--workpath", str(BUILD_DIR / "work"),
         "--specpath", str(BUILD_DIR),
+        "--exclude-module", "tkinter",
         "--exclude-module", "unittest",
         "--exclude-module", "pydoc",
         "--exclude-module", "doctest",
@@ -172,10 +186,12 @@ def main(argv: list) -> int:
         print("构建失败，返回码：", proc.returncode)
         return proc.returncode
 
-    target = DIST_DIR / (f"{APP_NAME}/{APP_NAME}.exe" if onedir else f"{APP_NAME}.exe")
+    out_dir = DIST_DIR / APP_NAME
+    target = out_dir / f"{APP_NAME}.exe"
     if target.is_file():
-        size_mb = target.stat().st_size / (1024 * 1024)
-        print(f"构建完成：{target}（{size_mb:.1f} MB）")
+        total = sum(f.stat().st_size for f in out_dir.rglob("*") if f.is_file())
+        print(f"构建完成：{target}")
+        print(f"目录体积：{total / (1024 * 1024):.1f} MB（整个 {out_dir} 文件夹即绿色版软件，可整体拷贝）")
         return 0
     print("构建命令成功，但未找到预期的 exe：", target)
     return 1

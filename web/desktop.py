@@ -1,27 +1,39 @@
 # -*- coding: utf-8 -*-
-"""三命合参 · 桌面小窗口（exe 双击启动时的图形外壳，纯标准库 tkinter）。
+"""三命合参 · 桌面应用外壳（pywebview + Microsoft Edge WebView2）。
 
-在后台线程运行 web/server.py 的 ThreadingHTTPServer，主线程显示一个小控制窗口：
-- 显示访问地址与技能版本，可一键用默认浏览器打开界面（启动后默认自动打开一次）；
-- 「复制地址」把地址写入剪贴板；
-- 点「退出」或关闭窗口即停止本地服务并结束进程。
+双击 exe（或 `python web/server.py --gui`）时：
 
-仅在冻结 exe（或 `python web/server.py --gui`）时使用；不参与排盘逻辑，
-不影响源码方式 `python web/server.py` 的命令行用法（无 tkinter 环境下也可正常用）。
+- 在后台线程运行本地 HTTP 服务（只监听 127.0.0.1，端口被占自动顺延）；
+- 用系统 WebView2 打开一个**独立应用窗口**（自己的标题栏、任务栏图标、Alt-Tab 条目，
+  没有地址栏和浏览器标签页）；
+- 关窗即结束整个进程——排盘引擎在进程内运行（见 engine.py），不会留下孤儿进程或临时文件；
+- 单实例：已有实例在运行时把它的窗口提到前台，然后本进程退出；
+- 下载（导出 JSON / Markdown / HTML 海报）走系统「另存为」对话框；站外链接用系统浏览器打开；
+- 主题、界面锁等 localStorage 持久化到 `%LOCALAPPDATA%\\sanming-hecan\\webview`。
+
+仅 Windows 桌面构建使用；源码命令行模式（`python web/server.py`）不依赖本模块。
 """
 from __future__ import annotations
 
 import os
 import sys
 import threading
-import webbrowser
+import time
 from pathlib import Path
 
+from app_paths import icon_path
+
 APP_TITLE = "三命合参 · 可交互排盘台"
+_WINDOW_TITLE = APP_TITLE  # 实际窗口标题（含版本号），供 FindWindowW 定位窗口
+_MUTEX_NAME = "Local\\sanming-hecan-single-instance"
+_ERROR_ALREADY_EXISTS = 183
+
+# 进程生命周期内持有单实例互斥体句柄（不能提前释放）
+_MUTEX_HANDLE = None
 
 
 def _ensure_stdio() -> None:
-    """windowed（无控制台）构建下 sys.stdout / sys.stderr 可能为 None，兜底到 devnull。"""
+    """windowed（无控制台）构建下 sys.stdout / sys.stderr 为 None，兜底到 devnull。"""
     for name in ("stdout", "stderr"):
         if getattr(sys, name) is None:
             try:
@@ -30,30 +42,9 @@ def _ensure_stdio() -> None:
                 pass
 
 
-def _icon_path() -> Path | None:
-    """窗口图标：优先用冻结包内 / 源码目录下的 favicon.ico（没有则 None）。"""
-    if getattr(sys, "frozen", False) and getattr(sys, "_MEIPASS", None):
-        p = Path(sys._MEIPASS) / "web" / "static" / "favicon.ico"
-    else:
-        p = Path(__file__).resolve().parent / "static" / "favicon.ico"
-    return p if p.is_file() else None
-
-
 def show_error(title: str, message: str) -> None:
-    """无控制台时用消息框报错（tkinter 不可用则用 Windows 原生 MessageBoxW，再不行才 print）。"""
-    _ensure_stdio()
-    try:
-        import tkinter as tk
-        from tkinter import messagebox
-
-        root = tk.Tk()
-        root.withdraw()
-        messagebox.showerror(title, message, parent=root)
-        root.destroy()
-        return
-    except Exception:
-        pass
-    if os.name == "nt":
+    """无控制台时用 Windows 原生消息框报错；其它情况打印到 stderr。"""
+    if os.name == "nt" and (sys.stdout is None or sys.stderr is None or getattr(sys, "frozen", False)):
         try:
             import ctypes
 
@@ -61,114 +52,158 @@ def show_error(title: str, message: str) -> None:
             return
         except Exception:
             pass
-    print(message)
-
-
-def run_gui(httpd, url: str, version: str = "", open_browser: bool = True) -> int:
-    """以桌面小窗口托管已绑定好的 httpd；退出窗口时停服并返回 0。"""
     _ensure_stdio()
-    if os.name == "nt":
-        try:  # 高分屏清晰渲染
-            import ctypes
+    print(f"{title}：{message}", file=sys.stderr)
 
-            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+
+def _storage_dir() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home())
+    return Path(base) / "sanming-hecan" / "webview"
+
+
+def _focus_existing_window() -> bool:
+    """把已在运行的实例窗口提到前台。"""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        hwnd = user32.FindWindowW(None, _WINDOW_TITLE)
+        if not hwnd:
+            return False
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        user32.SetForegroundWindow(hwnd)
+        return True
+    except Exception:
+        return False
+
+
+def acquire_single_instance() -> bool:
+    """获取单实例互斥体。返回 True 表示本进程是唯一实例；False 表示已有实例在运行。"""
+    global _MUTEX_HANDLE
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        kernel32.CreateMutexW.argtypes = (ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p)
+        handle = kernel32.CreateMutexW(None, False, _MUTEX_NAME)
+        if not handle:
+            return True  # 创建失败时不阻止启动
+        if ctypes.get_last_error() == _ERROR_ALREADY_EXISTS:
+            kernel32.CloseHandle(ctypes.c_void_p(handle))
+            return False
+        _MUTEX_HANDLE = handle
+        return True
+    except Exception:
+        return True
+
+
+def _apply_window_icon() -> None:
+    """把 favicon.ico 设为任务栏 / 标题栏图标（pywebview 的 icon 参数只支持 GTK/QT）。"""
+    ico = icon_path()
+    if ico is None or os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        user32.FindWindowW.restype = ctypes.c_void_p
+        user32.LoadImageW.restype = ctypes.c_void_p
+        hwnd = None
+        for _ in range(30):  # 窗口创建比回调稍晚，最多等 ~4.5 秒
+            hwnd = user32.FindWindowW(None, _WINDOW_TITLE)
+            if hwnd:
+                break
+            time.sleep(0.15)
+        if not hwnd:
+            return
+        IMAGE_ICON, LR_LOADFROMFILE, LR_DEFAULTSIZE = 1, 0x10, 0x40
+        WM_SETICON = 0x0080
+        for wparam, flag in ((1, 0x100), (0, LR_DEFAULTSIZE)):  # ICON_BIG / ICON_SMALL
+            hicon = user32.LoadImageW(None, str(ico), IMAGE_ICON, 0, 0, LR_LOADFROMFILE | flag)
+            if hicon:
+                user32.SendMessageW(ctypes.c_void_p(hwnd), WM_SETICON, wparam, ctypes.c_void_p(hicon))
+    except Exception:
+        pass
+
+
+def _set_dpi_aware() -> None:
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
         except Exception:
             pass
-    import tkinter as tk
+
+
+def run_app(httpd, url: str, version: str = "", debug: bool = False) -> int:
+    """以桌面应用窗口托管已绑定好的 httpd；窗口关闭后停服并返回 0。"""
+    _ensure_stdio()
+    _set_dpi_aware()
+
+    if not acquire_single_instance():
+        _focus_existing_window()
+        try:
+            httpd.server_close()
+        except Exception:
+            pass
+        return 0
+
+    import webview  # 延迟导入：源码命令行模式与测试不需要安装 pywebview
+
+    webview.settings["ALLOW_DOWNLOADS"] = True  # 导出文件走系统「另存为」对话框
+    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True  # 站外链接交给系统浏览器
 
     def serve() -> None:
         try:
             httpd.serve_forever(poll_interval=0.25)
         except Exception as exc:  # noqa: BLE001
-            print(f"本地服务异常退出：{exc}")
+            if debug:
+                print(f"本地服务异常退出：{exc}", file=sys.stderr)
 
-    root = tk.Tk()
-    root.title(APP_TITLE)
-    root.resizable(False, False)
-    ico = _icon_path()
-    if ico is not None:
-        try:
-            root.iconbitmap(default=str(ico))
-        except Exception:
-            pass
+    threading.Thread(target=serve, name="sanming-http", daemon=True).start()
 
-    frame = tk.Frame(root, padx=24, pady=18)
-    frame.pack(fill="both", expand=True)
+    storage = _storage_dir()
+    try:
+        storage.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
 
-    tk.Label(frame, text=APP_TITLE, font=("Microsoft YaHei UI", 15, "bold")).pack(anchor="w")
-    sub = f"sanming-hecan v{version} · 本地服务运行中" if version else "本地服务运行中"
-    tk.Label(frame, text=sub, fg="#6b6b6b").pack(anchor="w", pady=(2, 12))
-
-    url_var = tk.StringVar(value=url)
-    entry = tk.Entry(
-        frame,
-        textvariable=url_var,
-        width=42,
-        state="readonly",
-        readonlybackground="white",
-        font=("Consolas", 10),
+    global _WINDOW_TITLE
+    _WINDOW_TITLE = f"{APP_TITLE} v{version}" if version else APP_TITLE
+    webview.create_window(
+        _WINDOW_TITLE,
+        url,
+        width=1280,
+        height=860,
+        min_size=(980, 660),
+        text_select=True,
+        zoomable=True,
     )
-    entry.pack(fill="x")
-    entry.bind("<FocusIn>", lambda _e: entry.select_range(0, "end"))
-
-    def open_page() -> None:
-        try:
-            webbrowser.open(url)
-        except Exception:
-            pass
-
-    def copy_url() -> None:
-        try:
-            root.clipboard_clear()
-            root.clipboard_append(url)
-            root.update_idletasks()
-        except Exception:
-            pass
-
-    def quit_app() -> None:
+    try:
+        webview.start(
+            func=_apply_window_icon,
+            gui="edgechromium",
+            debug=debug,
+            private_mode=False,
+            storage_path=str(storage),
+        )
+    finally:
         try:
             httpd.shutdown()
         except Exception:
             pass
         try:
-            root.destroy()
+            httpd.server_close()
         except Exception:
             pass
-
-    btns = tk.Frame(frame)
-    btns.pack(fill="x", pady=(14, 0))
-    open_btn = tk.Button(btns, text="打开界面", width=12, command=open_page, default="active")
-    open_btn.pack(side="left")
-    tk.Button(btns, text="复制地址", width=12, command=copy_url).pack(side="left", padx=(8, 0))
-    tk.Button(btns, text="退出", width=10, command=quit_app).pack(side="right")
-
-    tk.Label(frame, text="关闭此窗口即停止本地服务；排盘数据只在本机处理。", fg="#8a8a8a").pack(
-        anchor="w", pady=(12, 0)
-    )
-
-    root.protocol("WM_DELETE_WINDOW", quit_app)
-    root.update_idletasks()
-    w, h = root.winfo_reqwidth(), root.winfo_reqheight()
-    x = max(0, (root.winfo_screenwidth() - w) // 2)
-    y = max(0, (root.winfo_screenheight() - h) // 3)
-    root.geometry(f"+{x}+{y}")
-    root.lift()
-    root.focus_force()
-
-    # 窗口初始化成功后才开始对外提供 HTTP 服务：Tk 初始化失败时不会留下半启动的服务
-    worker = threading.Thread(target=serve, name="sanming-http", daemon=True)
-    worker.start()
-
-    if open_browser:
-        root.after(350, open_page)
-    root.mainloop()
-
-    try:
-        httpd.shutdown()
-    except Exception:
-        pass
-    try:
-        httpd.server_close()
-    except Exception:
-        pass
     return 0
