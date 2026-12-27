@@ -1,6 +1,6 @@
 # 三命合参 · 可交互排盘台（本地 Web）
 
-以技能包 [`sanming-hecan` v1.6.0](https://github.com/Kennyshhy/bazi-ziwei) 为唯一推演后端的本地网页：
+以技能包 [`sanming-hecan` v1.6.1](https://github.com/Kennyshhy/bazi-ziwei) 为唯一推演后端的本地网页：
 四柱八字、紫微斗数、梅花易数、六爻纳甲、古籍典藏，全部在一页之内完成；全局模式下还可联动你自己配置的 AI 接口，按**八字独立 / 紫微独立 / 综合印证**三种模式生成解读，另有**综合印证海报**、**全局命理解读**与**《大明王朝1566》角色匹配**趣味小环节，并可导出三张本地单文件水墨海报与文墨天机风格树状文本。
 
 - **默认本地、AI 需你主动触发**：只监听 `127.0.0.1`，页面不加载 CDN/字体/统计脚本；出生信息默认只在本机内存里交给 Python 脚本处理。只有你在全局模式点击「AI 解读」卡片里的生成按钮或「测试连接」时，本机服务才会把排盘事实单（测试连接只发一句「请只回复：OK」）发往你自己填写的 AI 接口；不配置接口也可用「提示词包」复制给任意 AI 本体。
@@ -213,7 +213,7 @@ web/
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/health` | `{ok: true, skill: "sanming-hecan", version: "1.6.0"}` |
+| GET | `/api/health` | `{ok: true, skill: "sanming-hecan", version: "1.6.1"}` |
 | GET | `/api/meta` | 技能元信息：`name`、`version`、`repo`、`shichen[12]`、`trigrams[8]`、`meihuaCategories[18]`、`liuyaoCategories[21]` |
 | GET | `/api/classics` | 古籍资料：`quoteGroups`、`quoteSources`、`quoteNote`、`categoryExcerpts`、`keyExcerpts`、`zhouyi[64]` |
 | POST | `/api/chart` | 排盘（八字 + 紫微），返回 `{meta, bazi, ziwei, supplement}`；`bazi.enrich` 为算法补层，`supplement` 为七项页面补算 |
