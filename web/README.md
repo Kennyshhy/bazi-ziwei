@@ -1,6 +1,6 @@
 # 三命合参 · 可交互排盘台（本地 Web）
 
-以技能包 [`sanming-hecan` v1.7.0](https://github.com/Kennyshhy/bazi-ziwei) 为唯一推演后端的本地网页：
+以技能包 [`sanming-hecan` v1.8.0](https://github.com/Kennyshhy/bazi-ziwei) 为唯一推演后端的本地网页：
 四柱八字、紫微斗数、梅花易数、六爻纳甲、古籍典藏，全部在一页之内完成；全局模式下还可联动你自己配置的 AI 接口，按**八字独立 / 紫微独立 / 综合印证**三种模式生成解读，另有**综合印证海报**、**全局命理解读**与**《大明王朝1566》角色匹配**趣味小环节，并可导出三张本地单文件水墨海报与文墨天机风格树状文本。
 
 - **默认本地、AI 需你主动触发**：只监听 `127.0.0.1`，页面不加载 CDN/字体/统计脚本；出生信息默认只在本机内存里交给 Python 脚本处理。只有你在全局模式点击「AI 解读」卡片里的生成按钮或「测试连接」时，本机服务才会把排盘事实单（测试连接只发一句「请只回复：OK」）发往你自己填写的 AI 接口；不配置接口也可用「提示词包」复制给任意 AI 本体。
@@ -66,8 +66,26 @@ python server.py --port 9000 --verbose
 | `--port` | `8765` | 监听端口；被占用时换一个，如 `--port 8766`。 |
 | `--open` | 关 | 启动 0.6 秒后调用系统浏览器打开页面。 |
 | `--verbose` | 关 | 在终端输出每条请求日志与错误堆栈（排障用）。 |
+| `--no-open` | 关 | 不自动打开浏览器（`--gui` / exe 双击时默认会自动打开一次）。 |
+| `--gui` | exe 双击默认开 | 用桌面小窗口（`web/desktop.py`，tkinter 纯标准库）托管服务；源码模式 `python server.py --gui` 也可用。 |
+| `--no-gui` | 关 | exe 内强制命令行模式（不弹窗口，适合脚本 / CI 调用）。 |
 
 按 `Ctrl+C` 停止服务。启动成功时会打印技能版本、技能路径与访问地址。
+
+### 打包为 Windows 单文件 exe（可选）
+
+不想装 Python、想双击就用？把网页版打成单个 `sanming-hecan.exe`（PyInstaller，仅打包时需要；运行 exe 的机器无需 Python）：
+
+```powershell
+python -m pip install "pyinstaller>=6.11"
+python web/tools/build_exe.py              # 产物 dist/sanming-hecan.exe（双击即用）
+python web/tools/build_exe.py --onedir     # 目录版 dist/sanming-hecan/（启动更快）
+python web/tools/build_exe.py --console    # 保留控制台窗口（排障用）
+```
+
+- 双击 exe：弹出桌面小窗口（显示访问地址，可「打开界面 / 复制地址 / 退出」）并自动用默认浏览器打开页面；关闭窗口即停止服务。端口被占时自动改用后续端口（8766 起）。
+- exe 内已内置 `scripts/`、`assets/`、`web/static`、`web/templates`，数据仍只在本机处理；`web/desktop.py` 是窗口外壳（tkinter，纯标准库）。`--no-gui` 退回命令行方式（`sanming-hecan.exe --no-gui --port 8766`）；源码模式可用 `python server.py --gui` 体验同一窗口。
+- 图标来自 `web/static/favicon.ico`（与 `favicon.svg` 同款）；版本资源取自 `scripts/sanming.py` 的 `VERSION`。
 
 ---
 
@@ -168,11 +186,12 @@ python server.py --port 9000 --verbose
 
 ```text
 web/
-├─ server.py                 # 本地 HTTP 服务 + JSON API（标准库，约 860 行；含 /api/poster、/api/tree）
+├─ server.py                 # 本地 HTTP 服务 + JSON API（标准库，约 1000 行；含 /api/poster、/api/tree 与 exe 冻结模式支持）
 ├─ supplement.py             # 七项辅助信息补算（星座/命卦/星宿/胎元/身宫/命宫/胎息，纯标准库）
 ├─ ai.py                     # AI 解读：六类提示词拼装（bazi/ziwei/zonghe/poster/global/character）、提示词包、OpenAI 兼容 / Anthropic 调用、harness 环境变量 Key 自动检测（约 1200 行）
 ├─ ai_cli.py                 # AI 解读命令行：任意 harness / 终端直接调用（--status / --test / --kind … / --prompt-only），与 /api/interpret 同一套逻辑与 Key 解析
 ├─ posters.py                # 单文件水墨海报渲染（八字四柱 / 紫微十二宫 / 综合印证本地事实版与 AI 版；约 1570 行）
+├─ desktop.py                # exe 桌面小窗口外壳（tkinter：显示地址、打开界面 / 复制地址 / 退出；不参与排盘）
 ├─ templates/                # 海报样式与页面骨架（CSS 内联、系统字体栈、无脚本、无外部请求）
 │  ├─ poster-base.css        # 海报基础样式（纸墨配色、页眉页脚、打印）
 │  ├─ bazi-pan.css           # 八字四柱盘海报样式
@@ -185,6 +204,7 @@ web/
 ├─ static/
 │  ├─ index.html             # 单页应用（模式门禁 + 四个视图 + 弹窗 + Toast）
 │  ├─ favicon.svg
+│  ├─ favicon.ico           # exe 图标 / 桌面窗口图标（与 favicon.svg 同款绘制）
 │  ├─ css/styles.css         # 全部样式（明/暗主题、响应式、打印）
 │  └─ js/
 │     ├─ main.js             # 启动、标签切换、主题、全局 tooltip 与错误提示
@@ -199,7 +219,8 @@ web/
 │  ├─ smoke_api.py           # API 冒烟测试（真实起服务后运行）
 │  ├─ dump_schema.py         # 开发辅助：打印 JSON 结构
 │  ├─ inspect_all.py         # 开发辅助：查看 /api/chart 返回结构
-│  └─ json_get.py            # 开发辅助：命令行取 JSON 路径
+│  ├─ json_get.py            # 开发辅助：命令行取 JSON 路径
+│  └─ build_exe.py           # 打包 Windows 单文件 exe（PyInstaller；python web/tools/build_exe.py）
 └─ README.md
 ```
 
@@ -213,7 +234,7 @@ web/
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/health` | `{ok: true, skill: "sanming-hecan", version: "1.7.0"}` |
+| GET | `/api/health` | `{ok: true, skill: "sanming-hecan", version: "1.8.0"}` |
 | GET | `/api/meta` | 技能元信息：`name`、`version`、`repo`、`shichen[12]`、`trigrams[8]`、`meihuaCategories[18]`、`liuyaoCategories[21]` |
 | GET | `/api/classics` | 古籍资料：`quoteGroups`、`quoteSources`、`quoteNote`、`categoryExcerpts`、`keyExcerpts`、`zhouyi[64]` |
 | POST | `/api/chart` | 排盘（八字 + 紫微），返回 `{meta, bazi, ziwei, supplement}`；`bazi.enrich` 为算法补层，`supplement` 为七项页面补算 |
@@ -313,7 +334,7 @@ web/
 - `422`：上游 `sanming.py` 执行失败（脚本报错信息会被整理后返回）。
 - `500`：服务内部错误；加 `--verbose` 可在终端看到堆栈。
 - `502`：AI 接口调用失败（认证失败、限流、超时、返回格式异常、模型拒答 `refusal` 等；错误消息已脱敏，不回显 API Key）。
-- 子进程超时 90 秒；脚本以 `python -X utf8 scripts/sanming.py …`、`PYTHONUTF8=1`、`cwd=web/` 运行，Windows 下不弹控制台窗口。AI 请求为**非流式**，单次超时默认 180 秒（OpenAI 兼容）/ 300 秒（Anthropic），可调 10–600 秒；`/api/interpret` 会先跑两次排盘子进程（事实单 + 补算），再调用 AI 接口。
+- 子进程超时 90 秒；源码模式脚本以 `python -X utf8 scripts/sanming.py …`、`PYTHONUTF8=1`、`cwd=web/` 运行，Windows 下不弹控制台窗口；exe（冻结）模式改为 `sanming-hecan.exe --sanming-child …`（同一份脚本在子进程里 `runpy` 运行，stdout/stderr 经临时文件回传——windowed 构建没有标准流）。AI 请求为**非流式**，单次超时默认 180 秒（OpenAI 兼容）/ 300 秒（Anthropic），可调 10–600 秒；`/api/interpret` 会先跑两次排盘子进程（事实单 + 补算），再调用 AI 接口。
 
 ---
 
@@ -333,8 +354,9 @@ python -X utf8 tools/smoke_api.py http://127.0.0.1:9000
 
 ## 常见问题
 
-- **启动提示「找不到技能脚本」**：确认 `scripts/sanming.py` 存在（`web` 在技能仓库内时位于上一级；独立部署时位于上一级 `repo/bazi-ziwei` 下），或设置 `SANMING_DIR` 指向技能仓库根目录。
-- **端口被占用**：`python server.py --port 8766`。
+- **启动提示「找不到技能脚本」**：确认 `scripts/sanming.py` 存在（`web` 在技能仓库内时位于上一级；独立部署时位于上一级 `repo/bazi-ziwei` 下），或设置 `SANMING_DIR` 指向技能仓库根目录（exe 已内置脚本与数据，不受此影响）。
+- **端口被占用**：`python server.py --port 8766`（exe 桌面窗口模式下会自动改用 8766 起的空闲端口）。
+- **exe 双击没弹出窗口 / 想以命令行方式运行**：先确认没有被杀毒软件拦截；可用 `sanming-hecan.exe --no-gui --port 8766` 走命令行方式排查；启动失败（内置文件缺失、端口全占等）时桌面窗口模式会弹消息框说明原因。
 - **页面操作后提示 422**：这是上游脚本返回的错误（例如输入超出脚本允许范围），按提示修正输入即可；需要细节时用 `--verbose` 启动查看。
 - **为什么结果和别处排的不一样**：所有口径（晚子时、真太阳时、夏令时、立春分年、闰月、四化表）都以本技能脚本的设置为准；页面上切换的选项会原样传给脚本，`meta` 中也会体现。
 - **切换明暗主题**：右上角按钮切换，选择保存在浏览器 `localStorage`（键 `sm-theme`），不涉及排盘数据。

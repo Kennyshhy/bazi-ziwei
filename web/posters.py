@@ -18,7 +18,11 @@ import re
 import sys
 from pathlib import Path
 
-WEB_DIR = Path(__file__).resolve().parent
+if getattr(sys, "frozen", False) and getattr(sys, "_MEIPASS", None):
+    # PyInstaller 冻结 exe：模板与 scripts/lib 按仓库布局打在解包目录 _MEIPASS 中
+    WEB_DIR = Path(sys._MEIPASS).resolve() / "web"
+else:
+    WEB_DIR = Path(__file__).resolve().parent
 TEMPLATE_DIR = WEB_DIR / "templates"
 LIB_DIR = WEB_DIR.parent / "scripts" / "lib"
 if str(LIB_DIR) not in sys.path:

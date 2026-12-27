@@ -1,4 +1,4 @@
-# 三命合参（sanming-hecan）· 整合技能 v1.7.0
+# 三命合参（sanming-hecan）· 整合技能 v1.8.0
 
 > 融合**四柱八字 + 紫微斗数 + 梅花易数 + 六爻纳甲**的排盘与综合解读技能。  
 > 脚本只输出可核验的“盘面/卦象事实单”，由 Agent 按 `SKILL.md` 与 `references/` 的古籍规则在内部完成**不迎合、严谨、条件化**的取证，再按**双模式**输出：面向普通询问者的**严格零 Markdown 纯文字白话版**，或面向开发者的**完整结构化证据解读版**。
@@ -130,7 +130,7 @@ python server.py --open     # 默认 http://127.0.0.1:8765
 - **命令行 `web/ai_cli.py`（任意 harness 可直接调用）**：`python web/ai_cli.py --status` 看 Key 来源；`--test` 连通性测试；`python web/ai_cli.py --kind bazi --solar 1990-05-15 --hour 12:00 --sex 男 --out bazi.md` 生成八字独立解读（`--kind ziwei` 紫微独立、`zonghe` 综合印证、`poster` 印证海报 JSON、`global` 全局、`character` 角色匹配）；`--prompt-only` 只打印提示词包（不出网、不需要 Key）。与网页版同一套提示词、Key 解析与安全边界。
 - 七项辅助信息（星座、命卦、星宿、胎元、身宫、命宫、胎息）由 `web/supplement.py` 按通行口径补算，页面标注「本页补算 · 脚本未输出 · 非古籍原文 · 不作断语」，不写入事实单。星宿按**出生农历**（`bazi.input.lunar`）起算；与紫微晚子时换日安星日不同时，会在说明里注明差异。
 - 密码只是本机界面锁（`localStorage` 中加盐 SHA-256 摘要），不加密数据、不替代系统账户，刷新后会重新询问模式。
-- 详见 [`web/README.md`](web/README.md)。
+- **Windows 免安装 exe（可选）**：`python web/tools/build_exe.py` 可把网页版打成单文件 `sanming-hecan.exe`（PyInstaller，仅打包时需要；运行机器无需 Python）。双击弹出桌面小窗口并自动用默认浏览器打开界面，关闭窗口即停止服务；`--no-gui` 可走命令行方式。详见 [`web/README.md`](web/README.md)。
 
 ---
 
@@ -179,10 +179,12 @@ sanming-hecan/
     ├── ai.py                             # AI 解读：六类提示词（bazi/ziwei/zonghe/poster/global/character）、提示词包、接口调用、harness 环境变量 Key 自动检测
     ├── ai_cli.py                         # AI 解读命令行（--status / --test / --kind … / --prompt-only；与网页版同一套 Key 解析）
     ├── posters.py                        # 单文件水墨海报渲染（八字四柱 / 紫微十二宫 / 综合印证本地事实版与 AI 版）
+    ├── desktop.py                        # exe 桌面小窗口外壳（tkinter；双击 exe 时显示地址并提供打开界面 / 退出）
     ├── templates/                        # 海报样式与页面骨架（poster-base / bazi-pan / ziwei-pan / zonghe-poster 的 css 与 html）
     ├── daming1566.py                     # 《大明王朝1566》角色性格卡（角色匹配环节素材）
-    ├── static/                           # 单页前端（index.html / css / js，含 js/ai.js）
+    ├── static/                           # 单页前端（index.html / css / js，含 js/ai.js 与 favicon.ico）
     ├── tools/smoke_api.py                # API 冒烟测试
+    ├── tools/build_exe.py                # 打包 Windows 单文件 exe（PyInstaller；python web/tools/build_exe.py）
     └── README.md
 ```
 

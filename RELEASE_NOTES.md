@@ -1,46 +1,42 @@
 ## 这次更新
 
-网页端（`web/`）四柱八字卡片：**神煞按柱位分列于年柱 / 月柱 / 日柱 / 时柱下方**；点击任一神煞名弹出知识卡，依次给出**精评、古诀（含出处）、脚本查法、作用、在四柱全局中的位置与读法提示**。排盘算法、数据结构与接口均未改动。
+网页版（`web/`）现在可以打包成 **Windows 单文件 exe**（`sanming-hecan.exe`，PyInstaller）：双击弹出桌面小窗口并自动用默认浏览器打开界面，关闭窗口即停止服务；运行 exe 的机器**无需安装 Python**。源码方式 `python server.py` 用法不变。
 
-### 改动文件（5 个，+286 / -25）
+### 改动文件（7 个修改 + 3 个新增）
 
-- `web/static/js/chart.js`：新增神煞分柱渲染、精评 / 古诀数据表与弹窗改版
-- `web/static/css/styles.css`：新增柱下神煞列表与弹窗精评 / 古诀区块样式
-- `web/README.md`：更新「四柱八字」功能说明与版本号
-- `README.md`、`scripts/sanming.py`：版本号升至 1.7.0
+- `web/desktop.py`（新增）：exe 双击 / `--gui` 的桌面小窗口外壳（tkinter，纯标准库）：显示访问地址与技能版本，「打开界面 / 复制地址 / 退出」，启动后自动打开浏览器一次
+- `web/server.py`：冻结模式支持（`sys.frozen` / `_MEIPASS` 路径、`--sanming-child` 子进程入口、`--gui` / `--no-gui` / `--no-open` 参数、桌面窗口模式端口被占自动顺延）
+- `web/posters.py`：冻结模式下模板与 `scripts/lib` 改从 `_MEIPASS` 定位
+- `web/tools/build_exe.py`（新增）：一键打包脚本（PyInstaller onefile / windowed；`--onedir` / `--console` / `--no-icon` 可选）
+- `web/static/favicon.ico`（新增）：exe 图标 / 桌面窗口图标（与 `favicon.svg` 同款，16–256 多尺寸）
+- `README.md`、`web/README.md`：exe 用法、构建说明、参数表、目录树与常见问题
+- `scripts/sanming.py`：版本号 1.8.0
+- `.gitattributes`：新增 `*.ico binary`；`RELEASE_NOTES.md`：本说明
 
-### 神煞按柱分列
+### exe 模式要点
 
-- 每张四柱卡片（年柱 / 月柱 / 日柱 / 时柱）在补层信息下方新增「神煞」区，列出见于该柱的神煞
-- 位置判定沿用脚本给出的「见于年干 / 月支 / 日干…」标签：天干类归本柱天干位、地支类归本柱地支位，一柱多处命中只列一次
-- 原独立的「神煞」面板并入四柱下方，只保留一行提示（神煞共 N 项，已按柱位分列）
-- 悬停任一神煞名显示「神煞名 · 查法：…」提示；按钮带 `aria-haspopup="dialog"` 与可读标签，键盘可聚焦
+- 打包：`python -m pip install "pyinstaller>=6.11"`，然后 `python web/tools/build_exe.py` → `dist/sanming-hecan.exe`（约 11.8 MB）；`--onedir` 目录版启动更快、`--console` 保留控制台
+- 冻结后 `sys.executable` 是 exe 本身：`run_sanming` 改为拉起 `sanming-hecan.exe --sanming-child …` 子进程（同一份 `scripts/sanming.py` 在子进程内 `runpy` 运行，stdout/stderr 经临时文件回传），报错与超时语义与源码模式一致；超时用 `taskkill /T` 结束整棵进程树，不留孤儿进程
+- 双击 exe：桌面小窗口显示 `http://127.0.0.1:8765/` 并自动用默认浏览器打开；端口被占自动改用 8766 起的空闲端口；关窗即停服
+- 命令行：`sanming-hecan.exe --no-gui --port 8766` 走命令行方式（不弹桌面窗口）；`--sanming-child --version` 可验证内置脚本
+- 内置 `scripts/`、`assets/classics`、`assets/calendar`、`web/static`、`web/templates`；不联网，数据仍只在本机处理，AI 解读等原有功能照旧
 
-### 点击神煞：精评 · 古诀 · 查法
+### 顺带修复
 
-弹窗按参考软件（问真排盘）的阅读顺序组织：
-
-1. **精评**：一句话现代通行读法（22 项神煞各一条），注明「现代通行口径整理」
-2. **古诀**：通行传本歌诀（21 项；血刃无专条，走说明分支），附注释（如天德以四维卦代四支、华盖取三合墓辰）与出处（《三命通会》《渊海子平》各篇，均标「通行传本 · 句读或有异文」）
-3. **查法**：脚本计算口径（沿用原「查法」）
-4. **作用**：原有通行释义
-5. **在全局的位置**：原有位置高亮
-6. **读法提示**：原有提醒
-
-「复制」文本按同一顺序输出（【精评】【古诀】【查法】【作用】【在全局的位置】【读法提示】）。
+- Windows 上 `HTTPServer.allow_reuse_address=1`（SO_REUSEADDR）会让两个进程同时绑同一端口 → 本机服务改用 `_HTTPServer` 子类（Windows 下不使用 SO_REUSEADDR），端口占用判断与顺延才可靠
 
 ## 没有改动
 
-`scripts/lib/*`、`web/*.py`、接口、输入项、路由与结果字段保持原样。
+排盘算法（`scripts/lib/*`）、静态前端与 API 字段保持原样；未打包时 `python web/server.py` 行为不变。
 
 ## 验证
 
-- `node --check web/static/js/chart.js` 通过；`python -m unittest discover -s tests`：88 项全部通过
-- 后端口径核对：神煞 22 个名称与 `bazi_core.compute_shensha` 输出逐项一致（含半角斜杠「桃花/咸池」「空亡/旬空」）；古诀 21 条；8 个位置标签全部映射到四柱
-- 浏览器实测（本地 `python server.py`）：1990-05-15 盘与 2007-03-28 06:53 男盘（与参考视频同盘）四柱神煞分列正确；天乙贵人、文昌、灾煞（含古诀注释）弹窗渲染正常，明暗主题截图核对，控制台 0 报错
-- 独立复核：前端交互 A–G 项全部 PASS；后端数据 5/5 PASS
+- `python -m unittest discover -s tests`：88 项全部通过
+- exe 实测（Windows 11 / Python 3.13 / PyInstaller 6.22.3）：`--no-gui` 模式跑官方 `web/tools/smoke_api.py` → **ALL PASS**；`/api/chart` 经子进程返回约 157 ms；`--sanming-child --version` → `sanming-hecan 1.8.0`
+- 桌面窗口实测：窗口标题「三命合参 · 可交互排盘台」出现、`/api/health` 返回 1.8.0；双实例端口顺延 8903 → 8904；关窗后进程退出、端口释放；源码 `python web/server.py --gui` 同样可用
+- exe 体积约 11.8 MB，版本资源 1.8.0（FileVersion / ProductVersion / FileDescription）
 
 ## 链接
 
 - 仓库：https://github.com/Kennyshhy/bazi-ziwei
-- 附件：`sanming-hecan-v1.7.0.zip`（`git archive` 快照，顶层目录 `sanming-hecan/`，可直接放进 `skills/` 目录）
+- 附件：`sanming-hecan-v1.8.0.zip`（`git archive` 快照，顶层目录 `sanming-hecan/`）、`sanming-hecan-v1.8.0.exe`（Windows x64 单文件，免安装）
