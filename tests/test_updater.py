@@ -127,6 +127,22 @@ class ReleaseSelectionTest(unittest.TestCase):
             updater.check("2.0.0", repo="o/r", opener=boom)
         self.assertIn("无法连接 GitHub", str(ctx.exception))
 
+    def test_rate_limit_403_is_readable(self):
+        def limited(req, timeout=None):
+            raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {"X-RateLimit-Remaining": "0"}, None)
+
+        with self.assertRaises(updater.UpdateError) as ctx:
+            updater.check("2.0.0", repo="o/r", opener=limited)
+        self.assertIn("过于频繁", str(ctx.exception))
+
+    def test_plain_403_is_readable(self):
+        def forbidden(req, timeout=None):
+            raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, None)
+
+        with self.assertRaises(updater.UpdateError) as ctx:
+            updater.check("2.0.0", repo="o/r", opener=forbidden)
+        self.assertIn("拒绝访问", str(ctx.exception))
+
 
 class ChecksumTest(unittest.TestCase):
     def test_expected_sha256_from_digest(self):

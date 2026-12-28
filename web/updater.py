@@ -92,6 +92,12 @@ def _fetch(url: str, timeout: int, opener=None, accept: str | None = None) -> by
         with opener(req, timeout=timeout) as resp:
             return resp.read()
     except urllib.error.HTTPError as exc:
+        if exc.code in (403, 429):
+            headers = getattr(exc, "headers", None)
+            remaining = headers.get("X-RateLimit-Remaining") if headers is not None else None
+            if exc.code == 429 or remaining == "0":
+                raise UpdateError("GitHub API 请求过于频繁（未登录限流 60 次/小时），请稍后再试") from None
+            raise UpdateError(f"GitHub 拒绝访问（HTTP {exc.code}）") from None
         raise UpdateError(f"GitHub 返回 HTTP {exc.code}（{url}）") from None
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         reason = getattr(exc, "reason", exc)
