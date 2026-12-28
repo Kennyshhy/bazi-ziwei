@@ -1,0 +1,128 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要发布的标签（如 v2.0.0）"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.os }} · 构建发布资产
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: release-windows
+          # macos-13 是 Intel x64 runner：产物在 Intel Mac 原生运行、在 Apple Silicon 经 Rosetta 2 运行
+          - os: macos-13
+            artifact: release-macos
+          - os: ubuntu-22.04
+            artifact: release-linux
+    steps:
+      - uses: actions/checkout@v4
+
+      # Linux 用系统 python3（自带 python3-gi 的 gi 模块），不使用 setup-python 的独立解释器
+      - uses: actions/setup-python@v5
+        if: runner.os != 'Linux'
+        with:
+          python-version: "3.13"
+
+      - name: Check VERSION matches tag
+        shell: bash
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          PY=python; [ "$RUNNER_OS" = "Linux" ] && PY=python3
+          $PY -c "import os,sys; sys.path.insert(0,'web/tools'); import build_exe; v=build_exe.read_version(); t=os.environ['TAG'].lstrip('v'); assert v==t, f'scripts/sanming.py VERSION={v} 与标签 {t} 不一致'; print('VERSION ok:', v)"
+
+      - name: Install Linux system dependencies (GTK3 + WebKit2GTK + PyGObject)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-webkit2-4.1 gir1.2-gtk-3.0 python3-pip
+
+      - name: Ensure Inno Setup 6 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -and -not (Test-Path "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          PY=python; [ "$RUNNER_OS" = "Linux" ] && PY=python3
+          $PY -m pip install "pyinstaller>=6.11" "pywebview>=6"
+
+      - name: Build app (and installer on Windows)
+        shell: bash
+        run: |
+          PY=python; [ "$RUNNER_OS" = "Linux" ] && PY=python3
+          $PY web/tools/build_release.py --skip-tests
+
+      - name: Verify Linux bundle contains WebKit2 typelib
+        if: runner.os == 'Linux'
+        run: |
+          ls -l dist/release
+          test -f dist/sanming-hecan/_internal/gi_typelibs/WebKit2-4.1.typelib || \
+            test -f dist/sanming-hecan/_internal/gi_typelibs/WebKit2-4.0.typelib
+          echo "WebKit2 typelib 已打进包"
+
+      - name: Upload release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/release/*
+          if-no-files-found: error
+
+  publish:
+    name: 创建 GitHub Release 并上传资产
+    needs: build
+    # 即使某一平台构建失败也先把已成功的资产发布出去（缺哪个平台会在资产列表里看出来）
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all release assets
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: assets
+          merge-multiple: true
+
+      - name: Recompute checksums over actual assets
+        run: |
+          mkdir -p assets
+          shopt -s nullglob
+          bins=(assets/sanming-hecan-*)
+          rm -f assets/SHA256SUMS.txt
+          if [ ${#bins[@]} -eq 0 ]; then
+            echo "没有任何 sanming-hecan-* 发布资产，终止发布"
+            exit 1
+          fi
+          (cd assets && sha256sum sanming-hecan-* > SHA256SUMS.txt)
+          ls -l assets
+          cat assets/SHA256SUMS.txt
+
+      - name: Create release and upload assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          shopt -s nullglob
+          files=(assets/sanming-hecan-* assets/SHA256SUMS.txt)
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "三命合参 $TAG" --notes-file RELEASE_NOTES.md
+          gh release upload "$TAG" "${files[@]}" --clobber

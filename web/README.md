@@ -1,9 +1,10 @@
 # 三命合参 · 可交互排盘台（本地 Web）
 
-以技能包 [`sanming-hecan` v1.9.0](https://github.com/Kennyshhy/bazi-ziwei) 为唯一推演后端的本地网页：
+以技能包 [`sanming-hecan` v2.0.0](https://github.com/Kennyshhy/bazi-ziwei) 为唯一推演后端的本地网页：
 四柱八字、紫微斗数、梅花易数、六爻纳甲、古籍典藏，全部在一页之内完成；全局模式下还可联动你自己配置的 AI 接口，按**八字独立 / 紫微独立 / 综合印证**三种模式生成解读，另有**综合印证海报**、**全局命理解读**与**《大明王朝1566》角色匹配**趣味小环节，并可导出三张本地单文件水墨海报与文墨天机风格树状文本。
 
 - **默认本地、AI 需你主动触发**：只监听 `127.0.0.1`，页面不加载 CDN/字体/统计脚本；出生信息默认只在本机内存里交给 Python 脚本处理。只有你在全局模式点击「AI 解读」卡片里的生成按钮或「测试连接」时，本机服务才会把排盘事实单（测试连接只发一句「请只回复：OK」）发往你自己填写的 AI 接口；不配置接口也可用「提示词包」复制给任意 AI 本体。
+- **更新也只在你点击时联网**：顶栏 ⟳「检查更新」才会访问 GitHub Releases；应用启动、排盘与界面操作都不发起任何网络请求，也没有后台自动检查。
 - **零构建**：Python 标准库 HTTP 服务 + 原生 ES Modules / CSS，无 npm、无打包步骤、无第三方依赖。
 - **不编造**：所有排盘、起卦、引文都来自 `scripts/sanming.py` 与技能包 `assets/classics` 的可核验材料；算法补层只是脚本补算的参考信号，本地海报只排版算法层与安星引擎事实；AI 解读只是把盘面事实单交给模型按固定提示词组织语言，卡片内固定附免责声明。
 - **分开解读与海报**：排盘结果分「八字命盘 / 紫微斗数 / 综合印证」三个页签，八字与紫微分开显示、分开 AI 解读，综合印证再做双盘对账。本地海报与 AI 印证海报均为单文件 HTML（CSS 内联、系统字体栈、无脚本、无外部请求），可直接保存或打印为 PDF。
@@ -67,27 +68,84 @@ python server.py --port 9000 --verbose
 | `--open` | 关 | 启动 0.6 秒后调用系统浏览器打开页面。 |
 | `--verbose` | 关 | 在终端输出每条请求日志与错误堆栈（排障用）。 |
 | `--no-open` | 关 | 不自动打开系统浏览器（仅 `--open` 生效）。 |
-| `--gui` | exe 双击默认开 | 打开桌面应用窗口（`web/desktop.py`，pywebview + Edge WebView2）托管服务；源码模式 `python server.py --gui` 也可用。 |
+| `--gui` | exe 双击默认开 | 打开桌面应用窗口（`web/desktop.py`，pywebview：Windows Edge WebView2 / macOS WKWebView / Linux WebKit2GTK）托管服务；源码模式 `python server.py --gui` 也可用。 |
 | `--no-gui` | 关 | exe 内强制命令行模式（不开窗口，适合脚本 / CI 调用）。 |
 
 按 `Ctrl+C` 停止服务。命令行模式启动成功时会打印技能版本、技能路径与访问地址（桌面窗口模式不打印，地址由窗口自己加载）。
 
-### 打包为 Windows 桌面应用（可选）
+### 桌面应用与安装包（Windows / macOS / Linux，可选）
 
-不想装 Python、想双击就用？把网页版打成绿色目录版应用（PyInstaller onedir + pywebview / Edge WebView2；仅打包时需要依赖，运行机器无需 Python）：
+不想装 Python、想双击就用？`web/tools/build_exe.py` 把网页版打成桌面应用（PyInstaller onedir + pywebview；仅打包时需要依赖，运行机器无需 Python）：
 
 ```powershell
 python -m pip install "pyinstaller>=6.11" "pywebview>=6"
-python web/tools/build_exe.py              # 产物 dist/sanming-hecan/（整个文件夹即绿色版软件，双击 sanming-hecan.exe）
+python web/tools/build_exe.py              # Windows：dist/sanming-hecan/；macOS：dist/sanming-hecan.app + zip；Linux：dist/sanming-hecan/ + tar.gz
 python web/tools/build_exe.py --console    # 保留控制台窗口（排障用）
+python web/tools/build_release.py          # 发布构建：跑测试 → 打包 → Windows 安装包 → dist/release/ + SHA256SUMS.txt（--skip-tests 跳过测试）
 ```
 
-- 双击 `sanming-hecan.exe`：打开**独立应用窗口**（自己的标题栏、任务栏图标与 Alt-Tab 条目，不是浏览器标签页）；关闭窗口即退出整个进程。端口被占时自动改用后续端口（8766 起）。
+**三平台外壳（`web/desktop.py`）**
+
+| 平台 | 系统 WebView | 单实例 | 图标 | 用户数据目录 |
+|---|---|---|---|---|
+| Windows | Edge WebView2（`gui="edgechromium"`） | 命名互斥体 `Local\sanming-hecan-single-instance`，重复启动把已有窗口提到前台后退出 | `web/static/favicon.ico`（`WM_SETICON` 设任务栏图标） | `%LOCALAPPDATA%\sanming-hecan` |
+| macOS | WKWebView（`gui="cocoa"`） | 文件锁 `instance.lock`，重复启动直接退出 | `.app` 包内 `.icns`（由 `build_exe.py` 用 `sips` / `iconutil` 从 `web/static/icon.png` 生成） | `~/Library/Application Support/sanming-hecan` |
+| Linux | GTK / Qt WebKit（由 pywebview 自动选择） | 文件锁 `instance.lock`，重复启动直接退出 | `web/static/icon.png` 传给 pywebview | `$XDG_DATA_HOME/sanming-hecan` 或 `~/.local/share/sanming-hecan` |
+
+- 双击打开**独立应用窗口**（自己的标题栏、任务栏 / Dock 图标与 Alt-Tab 条目，不是浏览器标签页）；关闭窗口即退出整个进程。端口被占时自动改用后续端口（8766 起）。
 - 为什么用 onedir：onefile 每次启动都要解压整包到 `%TEMP%\_MEIxxxx`（慢且会残留）；onedir 就地运行、启动快，且**排盘引擎在进程内运行**（`web/engine.py` 把 `scripts/sanming.py` 当模块加载后直接调用），不再为每次请求派生第二个进程。
-- 单实例：已在运行时再次双击，会把已有窗口提到前台后退出；主题 / 界面锁等 localStorage 持久化在 `%LOCALAPPDATA%\sanming-hecan\webview`；导出 JSON / Markdown / HTML 海报走系统「另存为」对话框，站外链接用系统浏览器打开。
+- 主题 / 界面锁等 localStorage 持久化在用户数据目录的 `webview` 下（Windows 为 `%LOCALAPPDATA%\sanming-hecan\webview`）；导出 JSON / Markdown / HTML 海报走系统「另存为」对话框，站外链接用系统浏览器打开。
 - 目录内已内置 `scripts/`、`assets/`、`web/static`、`web/templates`，数据仍只在本机处理。`--no-gui` 退回命令行方式（`sanming-hecan.exe --no-gui --port 8766`）；源码模式可用 `python server.py --gui` 体验同一窗口。
-- 运行机器需要 Microsoft Edge WebView2 运行时（Windows 11 自带；Windows 10 可装 Evergreen 运行时）。未签名 exe 首次运行会被 SmartScreen 提示（自用选「仍要运行」即可）。
-- 图标来自 `web/static/favicon.ico`（与 `favicon.svg` 同款）；版本资源取自 `scripts/sanming.py` 的 `VERSION`。
+
+**Windows 安装包（Inno Setup 6）**
+
+`python web/tools/build_release.py` 先跑测试（`--skip-tests` 可跳过），再调用 `build_exe.py`，然后找 `ISCC.exe`（环境变量 `ISCC` → PATH → 默认安装位置）编译 `web/tools/installer.iss`，把 `sanming-hecan-setup-2.0.0.exe`、绿色版 `sanming-hecan-2.0.0-windows-portable.zip` 与 `SHA256SUMS.txt` 汇总到 `dist/release/`：
+
+- 默认按**当前用户**安装到 `%LOCALAPPDATA%\Programs\sanming-hecan`（`PrivilegesRequired=lowest`，向导里可改为为所有用户安装）；开始菜单文件夹「三命合参」含应用与卸载快捷方式；「桌面图标」为可选任务（默认不勾）；卸载项注册在 Windows「应用和功能」。
+- `AppMutex=Local\sanming-hecan-single-instance`：应用在运行时安装向导会提示先关闭；卸载前自动结束仍在运行的实例。
+- 安装时检测 Microsoft Edge WebView2 运行时，未检测到会弹消息框提示安装 Evergreen 运行时（Windows 11 通常自带）。
+- 向导为简体中文：`web/tools/ChineseSimplified.isl` 来自 Inno Setup 社区非官方翻译（https://github.com/kira-96/Inno-Setup-Chinese-Simplified-Translation），仅用于安装向导文本。
+- 静默安装（应用内更新用的 `/SILENT /NORESTART`）完成后会自动启动应用。
+
+**macOS（由 CI 构建，未经本机实测）**
+
+- `build_exe.py` 产出 `dist/sanming-hecan.app` 与 `dist/sanming-hecan-2.0.0-macos.zip`（用系统 `ditto` 打包）；没有 `.dmg` / `.pkg`。
+- 未签名 / 未公证：首次打开需在 Finder 里右键 → 打开。
+
+**Linux（由 CI 构建，未经本机实测）**
+
+- `build_exe.py` 产出 `dist/sanming-hecan/` 与 `dist/sanming-hecan-2.0.0-linux-x64.tar.gz`，压缩包内含 `sanming-hecan/` 与 `install.sh`（拷贝到 `~/.local/opt/sanming-hecan`、在 `~/.local/bin/sanming-hecan` 建软链，并现场生成带绝对路径 `Exec=` / `Icon=` 的 `~/.local/share/applications/sanming-hecan.desktop`）。构建时用系统 `python3`（需 `python3-gi`、`gir1.2-webkit2-4.1`、`gir1.2-gtk-3.0`）；`web/tools/hooks/hook-gi.repository.WebKit2.py` 负责把 WebKit2 typelib 收进包。
+- 运行需要系统已装 GTK3 + WebKit2GTK（如 Debian / Ubuntu 的 `python3-gi`、`gir1.2-webkit2-4.1`）。
+- 目前只在 CI（ubuntu-22.04）上构建与冒烟，尚未在真实 Linux 桌面上实测。
+
+**发布与 CI**
+
+- `.github/workflows/release.yml`：推送 tag `v*`（或手动指定 tag）触发，在 windows-latest / macos-13（Intel x64）/ ubuntu-22.04 上分别构建，合并资产并重算 `SHA256SUMS.txt`，用 `RELEASE_NOTES.md` 作为说明创建 GitHub Release 并上传资产。
+- `.github/workflows/tests.yml`：测试矩阵（Python 3.9 / 3.12 / 3.13 × ubuntu-22.04 / windows-latest）+ `desktop-windows` 作业（打包 onedir 应用并以 `--no-gui` 运行 `web/tools/smoke_api.py`）。
+- 图标：Windows 用 `web/static/favicon.ico`，macOS / Linux 用 `web/static/icon.png`；版本资源取自 `scripts/sanming.py` 的 `VERSION`。
+
+### 检查更新（顶栏 ⟳，仅点击时联网）
+
+顶栏右侧的 ⟳ 按钮（`#updateBtn`，`web/static/js/update.js`）是应用里**唯一**会访问外网的入口；应用启动、排盘、切页签都不联网。
+
+1. **检查**：`GET /api/update/check` → 服务端读 GitHub Releases API（`https://api.github.com/repos/Kennyshhy/bazi-ziwei/releases`，仓库可用环境变量 `SANMING_UPDATE_REPO` 覆盖），按 semver 与当前版本比较（跳过草稿与预发布），并按当前平台挑资产：
+   - Windows：`sanming-hecan-setup-<版本>.exe`
+   - macOS：`sanming-hecan-<版本>-macos.zip`
+   - Linux：`sanming-hecan-<版本>-linux-x64.tar.gz`
+2. **下载并校验**：点「下载更新」→ `POST /api/update/download` `{tag}`。服务端会**重新查询** GitHub（不信任前端传来的地址），只接受 GitHub 域名下的 https 链接，下载到 `user_data_dir()/updates/`（先写 `.part` 临时文件，校验通过才改名），再按资产的 GitHub `digest` 或发布附件 `SHA256SUMS.txt` 校验 SHA-256；不一致会删除文件并报错（HTTP 502）。
+3. **安装**：`POST /api/update/install` `{filename}`，只接受 `user_data_dir()/updates/` 目录内的文件。
+   - **Windows**：写入 `apply-update.ps1` 助手（PowerShell，不隶属于应用进程树），等旧进程退出（释放单实例互斥体）后以 `/SILENT /NORESTART` 运行 Inno Setup 安装包；安装完成后由安装程序自动打开新版本；应用在接口返回约 1.2 秒后退出（若优雅关窗失败，5 秒后强制结束）。
+   - **macOS / Linux**：不做静默替换，只在文件管理器（Finder / `xdg-open`）里定位已校验的压缩包，并提示解压后覆盖旧版 / 重新运行 `install.sh`。
+
+下载文件位置（用户数据目录下的 `updates/`）：
+
+| 平台 | 更新下载目录 |
+|---|---|
+| Windows | `%LOCALAPPDATA%\sanming-hecan\updates` |
+| macOS | `~/Library/Application Support/sanming-hecan/updates` |
+| Linux | `$XDG_DATA_HOME/sanming-hecan/updates` 或 `~/.local/share/sanming-hecan/updates` |
+
+**隐私与安全边界**：更新检查与下载完全由你点击触发，没有后台轮询、启动自检或遥测；除 GitHub 域名（`api.github.com` / `github.com` / `objects.githubusercontent.com`）的 https 地址外一律拒绝。**注意**：目前所有构建都**未做代码签名**，SHA-256 校验只能防止下载损坏，**不能**防止发布账号被篡改；代码签名属于后续计划。
 
 ---
 
@@ -181,6 +239,7 @@ python web/tools/build_exe.py --console    # 保留控制台窗口（排障用�
 9. **神煞只作旁证，释义标明来源**。技能包古籍库（`assets/classics`）未收神煞专条，点击神煞看到的「作用」是现代通行释义整理，页面已标注「非古籍原文」；神煞只作辅助参考，不单独断吉凶，吉凶服从格局与用神（`references/bazi.md` §8）。释义避免恐吓与过度延伸（华盖、桃花、羊刃等均附「别过度延伸」提醒），宫位采用通行说法，仅帮助定位。
 10. **七项辅助信息是本页补算，不是脚本输出**。星座、命卦、星宿、胎元、身宫、命宫、胎息由 `supplement.py` 按通行口径独立补算（星座取公历日期段、命卦取三元立春年、星宿取二十七宿农历月日、胎元月干进一支进三、胎息日干五合日支六合、命宫/身宫取子平法），页面每格与依据处均标「本页按通行口径补算 · 脚本未输出 · 非古籍原文 · 不作断语」。这些项目流派不一（尤其命宫/身宫与紫微斗数的同名宫位不是同一体系、星宿有二十七/二十八宿异说、星座交界日可能差一天），仅作定位与参考，不参与格局/用神判定，不写入事实单。
 11. **双模式与密码边界**。全局模式是本页的完整工作台，密码只作本机界面锁（加盐 SHA-256 摘要，不加密数据、不替代系统账户、可用开发者工具绕过、忘记可清除重设、清除站点数据会丢失）；询问者对话模式不设密码、不显示技术盘面与梅花/六爻/古籍，也**不接入 AI**、不提供任何 AI 断语或自动解读。全局模式的「AI 解读」默认不显示任何内容，只有你点击生成时才调用你自己配置的 AI 接口（不配置则只可复制提示词包）。模式选择仅保存在内存，刷新重问。
+12. **更新只在点击时联网**。顶栏 ⟳「检查更新」是应用里唯一会访问外网的入口（GitHub Releases API 与发布资产）；应用启动、排盘、界面操作都不发起网络请求，也没有后台自动检查。下载的安装包保存在用户数据目录的 `updates/` 下并按 SHA-256 校验；未签名构建的 SHA-256 只能防传输损坏，不能防发布账号被篡改。
 
 ---
 
@@ -188,14 +247,15 @@ python web/tools/build_exe.py --console    # 保留控制台窗口（排障用�
 
 ```text
 web/
-├─ server.py                 # 本地 HTTP 服务 + JSON API（标准库；含 /api/poster、/api/tree；--gui 打开桌面窗口）
+├─ server.py                 # 本地 HTTP 服务 + JSON API（标准库；含 /api/poster、/api/tree、/api/update/*；--gui 打开桌面窗口）
 ├─ engine.py                 # 进程内排盘引擎：加载 scripts/sanming.py 并在当前进程内调用（StringIO 捕获 stdout/stderr，锁串行化）
-├─ app_paths.py              # 源码 / 打包（_MEIPASS）路径解析的唯一一处判断
+├─ app_paths.py              # 源码 / 打包（_MEIPASS）路径解析 + user_data_dir() / icon_png_path() / platform_tag()
+├─ updater.py                # 检查更新 / 下载并校验 SHA-256 / 启动安装（纯标准库；仅用户点击时联网，只接受 GitHub 域名与 updates 目录内文件）
 ├─ supplement.py             # 七项辅助信息补算（星座/命卦/星宿/胎元/身宫/命宫/胎息，纯标准库）
 ├─ ai.py                     # AI 解读：六类提示词拼装（bazi/ziwei/zonghe/poster/global/character）、提示词包、OpenAI 兼容 / Anthropic 调用、harness 环境变量 Key 自动检测（约 1200 行）
 ├─ ai_cli.py                 # AI 解读命令行：任意 harness / 终端直接调用（--status / --test / --kind … / --prompt-only），与 /api/interpret 同一套逻辑与 Key 解析
 ├─ posters.py                # 单文件水墨海报渲染（八字四柱 / 紫微十二宫 / 综合印证本地事实版与 AI 版；约 1570 行）
-├─ desktop.py                # 桌面应用外壳（pywebview / Edge WebView2：独立窗口、单实例、任务栏图标、另存为对话框；不参与排盘）
+├─ desktop.py                # 桌面应用外壳（pywebview：Windows Edge WebView2 / macOS WKWebView / Linux WebKit2GTK：独立窗口、单实例、任务栏 / Dock 图标、另存为对话框；不参与排盘）
 ├─ templates/                # 海报样式与页面骨架（CSS 内联、系统字体栈、无脚本、无外部请求）
 │  ├─ poster-base.css        # 海报基础样式（纸墨配色、页眉页脚、打印）
 │  ├─ bazi-pan.css           # 八字四柱盘海报样式
@@ -208,7 +268,8 @@ web/
 ├─ static/
 │  ├─ index.html             # 单页应用（模式门禁 + 四个视图 + 弹窗 + Toast）
 │  ├─ favicon.svg
-│  ├─ favicon.ico           # exe 图标 / 桌面窗口图标（与 favicon.svg 同款绘制）
+│  ├─ favicon.ico           # Windows exe 图标 / 桌面窗口图标（与 favicon.svg 同款绘制）
+│  ├─ icon.png              # macOS / Linux 窗口图标（macOS 的 .icns 由 build_exe.py 用 sips / iconutil 生成）
 │  ├─ css/styles.css         # 全部样式（明/暗主题、响应式、打印）
 │  └─ js/
 │     ├─ main.js             # 启动、标签切换、主题、全局 tooltip 与错误提示
@@ -216,6 +277,7 @@ web/
 │     ├─ util.js             # $、esc、toast、openModal、initSeg、fetch 缓存等
 │     ├─ chart.js            # 命盘：表单 → /api/chart、/api/factsheet；三个结果页签（八字/紫微/综合印证）；算法补层；树状文本与本地海报；七格弹窗；询问者对话与纯文字摘要
 │     ├─ ai.js               # AI 解读卡片：按页签作用域选择类型、接口设置、生成/停止、复制/下载、提示词包、测试连接、AI 印证海报预览与下载
+│     ├─ update.js           # 检查更新：顶栏 ⟳ 按钮 → /api/update/check、/download、/install 的弹窗流程
 │     ├─ meihua.js           # 梅花易数：五种起卦方式 → /api/meihua
 │     ├─ liuyao.js           # 六爻纳甲：六爻录入/模拟掷币 → /api/liuyao
 │     └─ classics.js         # 古籍典藏：引文筛选/搜索、资料来源、周易六十四卦
@@ -224,7 +286,10 @@ web/
 │  ├─ dump_schema.py         # 开发辅助：打印 JSON 结构
 │  ├─ inspect_all.py         # 开发辅助：查看 /api/chart 返回结构
 │  ├─ json_get.py            # 开发辅助：命令行取 JSON 路径
-│  └─ build_exe.py           # 打包 Windows 桌面应用（PyInstaller onedir + pywebview；python web/tools/build_exe.py）
+│  ├─ build_exe.py           # 打包桌面应用（PyInstaller onedir + pywebview；Windows / macOS / Linux）
+│  ├─ build_release.py       # 发布构建：测试 → 打包 → Windows 安装包 → dist/release/ + SHA256SUMS.txt（--skip-tests）
+│  ├─ installer.iss          # Windows 安装程序（Inno Setup 6：当前用户安装、开始菜单、卸载项、WebView2 检测）
+│  └─ ChineseSimplified.isl  # Inno Setup 社区非官方简体中文向导翻译（仅安装向导文本）
 └─ README.md
 ```
 
@@ -238,7 +303,7 @@ web/
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/health` | `{ok: true, skill: "sanming-hecan", version: "1.9.0"}` |
+| GET | `/api/health` | `{ok: true, skill: "sanming-hecan", version: "2.0.0"}` |
 | GET | `/api/meta` | 技能元信息：`name`、`version`、`repo`、`shichen[12]`、`trigrams[8]`、`meihuaCategories[18]`、`liuyaoCategories[21]` |
 | GET | `/api/classics` | 古籍资料：`quoteGroups`、`quoteSources`、`quoteNote`、`categoryExcerpts`、`keyExcerpts`、`zhouyi[64]` |
 | POST | `/api/chart` | 排盘（八字 + 紫微），返回 `{meta, bazi, ziwei, supplement}`；`bazi.enrich` 为算法补层，`supplement` 为七项页面补算 |
@@ -251,6 +316,9 @@ web/
 | POST | `/api/ai/prompt` | 生成「提示词包」（不调用任何 AI 接口）：请求体同 `/api/chart` + `kind`（`bazi` \| `ziwei` \| `zonghe` \| `poster` \| `global` \| `character`，缺省 `global`）+ 可选 `reports`；返回 `{ok, kind, title, system, user, combined, suggestedMaxTokens, disclaimer, characterNote, factsheet}` |
 | POST | `/api/interpret` | AI 解读：请求体同 `/api/chart` + `kind` + `ai`（可选配置）+ 可选 `reports`；返回 `{ok, kind, title, text, provider, model, requestedModel, finishReason, truncated, usage, disclaimer, characterNote}`；`kind=poster` 时另含 `poster` 字段 |
 | POST | `/api/ai/test` | 连通性测试：`{ai: {…}}`，只发一句「请只回复：OK」，不带出生信息；返回 `{ok, provider, model, reply, usage}` |
+| GET | `/api/update/check` | 检查更新（**仅调用时**访问 GitHub Releases）：`{current, latest, hasUpdate, platform, tag, releaseTag, name, notes, publishedAt, htmlUrl, prerelease, asset: {name, size, digest, url} \| null}`；更新错误返回 502 |
+| POST | `/api/update/download` | 下载并校验当前平台安装包：`{tag}`（服务端重新查询 GitHub，不信任前端 URL）；返回 `{filename, sha256, size, verified, latest, tag}`（不返回本机绝对路径）；已是最新 / 无当前平台资产 / tag 已过期返回 400，下载或校验失败返回 502 |
+| POST | `/api/update/install` | 安装 / 在文件管理器中显示已下载的安装包：`{filename}`（只允许 `updates/` 目录内的文件名）；返回 `{action, message, exiting}`；Windows 返回 `exiting: true`，应用约 1.2 秒后退出；文件名不合法返回 400 |
 
 ### POST `/api/chart` 与 `/api/factsheet` 请求体
 
@@ -332,13 +400,13 @@ web/
 
 ### 状态码与限制
 
-- `400`：请求体不是合法 JSON、字段缺失 / 取值非法，或 AI 配置不完整 / 不合法（如未知 provider、非 http(s) Base URL、缺 API Key、`kind` 非法；返回具体原因）。
+- `400`：请求体不是合法 JSON、字段缺失 / 取值非法，AI 配置不完整 / 不合法（如未知 provider、非 http(s) Base URL、缺 API Key、`kind` 非法），或更新接口参数不合法（已是最新版本、发布无当前平台资产、安装包文件名不合法；返回具体原因）。
 - `404`：未知路径或对未注册路径使用的方法（如 `GET /api/chart`）。
 - `413`：请求体超过 2 MB。
 - `422`：上游 `sanming.py` 执行失败（脚本报错信息会被整理后返回）。
 - `500`：服务内部错误；加 `--verbose` 可在终端看到堆栈。
-- `502`：AI 接口调用失败（认证失败、限流、超时、返回格式异常、模型拒答 `refusal` 等；错误消息已脱敏，不回显 API Key）。
-- 排盘引擎在当前进程内运行（`web/engine.py`：把 `scripts/sanming.py` 当模块加载后调用 `main(argv)`，用 StringIO 捕获 stdout/stderr，一把可重入锁串行化）；不再派生 Python 子进程，也无 90 秒子进程超时（脚本为纯计算、无阻塞 I/O，单次排盘毫秒级）。冻结打包与源码模式走同一条路径，报错语义一致（argparse 报错 → `ok=False`，stderr 原文整理后返回 422）。AI 请求为**非流式**，单次超时默认 180 秒（OpenAI 兼容）/ 300 秒（Anthropic），可调 10–600 秒；`/api/interpret` 会先跑两次排盘（事实单 + 补算），再调用 AI 接口。
+- `502`：AI 接口调用失败（认证失败、限流、超时、返回格式异常、模型拒答 `refusal` 等；错误消息已脱敏，不回显 API Key）；更新检查 / 下载 / 校验失败也返回 502（如连不上 GitHub、发布缺少校验值、SHA-256 不一致——校验失败的下载文件会被删除）。
+- 排盘引擎在当前进程内运行（`web/engine.py`：把 `scripts/sanming.py` 当模块加载后调用 `main(argv)`，用 StringIO 捕获 stdout/stderr，一把可重入锁串行化）；不再派生 Python 子进程，也无 90 秒子进程超时（脚本为纯计算、无阻塞 I/O，单次排盘毫秒级）。冻结打包与源码模式走同一条路径，报错语义一致（argparse 报错 → `ok=False`，stderr 原文整理后返回 422）。AI 请求为**非流式**，单次超时默认 180 秒（OpenAI 兼容）/ 300 秒（Anthropic），可调 10–600 秒；`/api/interpret` 会先跑两次排盘（事实单 + 补算），再调用 AI 接口。更新接口（`web/updater.py`，纯标准库）只在用户点击 ⟳「检查更新」时访问 GitHub（查询超时 15 秒 / 下载超时 120 秒），应用启动与排盘不联网。
 
 ---
 
@@ -361,7 +429,13 @@ python -X utf8 tools/smoke_api.py http://127.0.0.1:9000
 - **启动提示「找不到技能脚本」**：确认 `scripts/sanming.py` 存在（`web` 在技能仓库内时位于上一级；独立部署时位于上一级 `repo/bazi-ziwei` 下），或设置 `SANMING_DIR` 指向技能仓库根目录（exe 已内置脚本与数据，不受此影响）。
 - **端口被占用**：`python server.py --port 8766`（exe 桌面窗口模式下会自动改用 8766 起的空闲端口）。
 - **exe 双击没弹出窗口 / 想以命令行方式运行**：先确认已安装 Microsoft Edge WebView2 运行时（Windows 11 自带；Windows 10 可装 Evergreen 运行时）且没有被杀毒软件拦截；可用 `sanming-hecan.exe --no-gui --port 8766` 走命令行方式排查；启动失败（内置文件缺失、端口全占、WebView2 不可用等）时会弹系统消息框说明原因。
-- **再次双击没反应**：已有一个实例在跑时会直接把它的窗口提到前台后退出（单实例），不是没启动。
+- **再次双击没反应**：已有一个实例在跑时，Windows 会把已有窗口提到前台后退出（命名互斥体单实例）；macOS / Linux 是文件锁单实例，重复启动会直接退出、不会新开窗口——不是没启动。
+- **首次运行被 SmartScreen 拦下 / 提示“Windows 已保护你的电脑”**：Windows 构建（安装包与绿色版）未做代码签名，属正常现象；点「更多信息 → 仍要运行」即可。目前所有平台都没有代码签名 / 公证。
+- **安装或启动时提示缺少 WebView2**：安装向导会检测 Microsoft Edge WebView2 运行时，未检测到会弹消息框；Windows 11 通常自带，Windows 10 可装 Evergreen 运行时（https://developer.microsoft.com/microsoft-edge/webview2/），装完重新启动应用即可。
+- **macOS 打不开 / 提示“无法验证开发者”**：macOS 产物由 CI 构建、未签名、未公证；首次打开请在 Finder 里右键 `sanming-hecan.app` → 打开，再在弹窗里确认。解压后把 `sanming-hecan.app` 拖到「应用程序」即可（没有 `.dmg` / `.pkg`）。
+- **Linux 启动失败 / 提示缺少 webkit2gtk**：运行需要系统已装 GTK3 + WebKit2GTK（如 Debian / Ubuntu 的 `python3-gi`、`gir1.2-webkit2-4.1`）。Linux 产物目前只在 CI（ubuntu-22.04）上构建与冒烟，尚未在真实桌面实测；排查时可在终端运行 `~/.local/opt/sanming-hecan/sanming-hecan --no-gui --port 8766` 看输出。
+- **检查更新失败 / 想回退到旧版本**：更新只下载并校验安装包，不改动你的排盘数据与设置；下载失败或校验不过会直接报错（不会装上半成品）。想回退时，到 GitHub Releases 页面下载旧版本安装包重新安装即可（Windows 直接覆盖安装，macOS 用旧 `.app` 覆盖，Linux 解压后重跑 `install.sh`）。下载的安装包留在 `updates/` 目录：Windows `%LOCALAPPDATA%\sanming-hecan\updates`，macOS `~/Library/Application Support/sanming-hecan/updates`，Linux `$XDG_DATA_HOME/sanming-hecan/updates`（或 `~/.local/share/sanming-hecan/updates`）。
+- **为什么应用启动不自动检查更新**：更新检查只在点击 ⟳ 时进行（不在后台联网），需要时手动点一下；应用也不会在启动时提示新版本。
 - **导出文件存到哪了 / 为什么弹另存为**：桌面窗口模式下导出 JSON / Markdown / HTML 海报会弹系统「另存为」对话框，自己选保存位置；源码 + 浏览器模式则由浏览器下载目录接管。
 - **页面操作后提示 422**：这是上游脚本返回的错误（例如输入超出脚本允许范围），按提示修正输入即可；需要细节时用 `--verbose` 启动查看。
 - **为什么结果和别处排的不一样**：所有口径（晚子时、真太阳时、夏令时、立春分年、闰月、四化表）都以本技能脚本的设置为准；页面上切换的选项会原样传给脚本，`meta` 中也会体现。

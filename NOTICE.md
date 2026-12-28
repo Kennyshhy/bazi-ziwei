@@ -88,6 +88,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### 1.5 安装向导翻译与图标（打包用）
+
+- `web/tools/ChineseSimplified.isl`：Inno Setup 6 安装向导的简体中文消息文本，取自 Inno Setup 社区非官方翻译仓库 https://github.com/kira-96/Inno-Setup-Chinese-Simplified-Translation （与 Inno Setup 官方 istrans 收集页同源）。**仅在编译 Windows 安装程序时用于向导界面文本**，不进入应用运行逻辑；若不需要中文向导，删除该文件并把 `web/tools/installer.iss` 的 `[Languages]` 改为只用 `compiler:Default.isl` 即可。
+- `web/static/icon.png`：由本仓库 `web/static/favicon.svg` / `favicon.ico` 导出的 256×256 PNG（MIT），供 macOS / Linux 桌面窗口与 `.icns` 生成使用。
+
 ## 2. 仅作参考 / 验证、未复制代码的项目
 
 ### 2.1 Renhuai123/ziwei-2.0（未附许可证）

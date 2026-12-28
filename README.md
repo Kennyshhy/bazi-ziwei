@@ -1,4 +1,4 @@
-# 三命合参（sanming-hecan）· 整合技能 v1.9.0
+# 三命合参（sanming-hecan）· 整合技能 v2.0.0
 
 > 融合**四柱八字 + 紫微斗数 + 梅花易数 + 六爻纳甲**的排盘与综合解读技能。  
 > 脚本只输出可核验的“盘面/卦象事实单”，由 Agent 按 `SKILL.md` 与 `references/` 的古籍规则在内部完成**不迎合、严谨、条件化**的取证，再按**双模式**输出：面向普通询问者的**严格零 Markdown 纯文字白话版**，或面向开发者的**完整结构化证据解读版**。
@@ -130,7 +130,7 @@ python server.py --open     # 默认 http://127.0.0.1:8765
 - **命令行 `web/ai_cli.py`（任意 harness 可直接调用）**：`python web/ai_cli.py --status` 看 Key 来源；`--test` 连通性测试；`python web/ai_cli.py --kind bazi --solar 1990-05-15 --hour 12:00 --sex 男 --out bazi.md` 生成八字独立解读（`--kind ziwei` 紫微独立、`zonghe` 综合印证、`poster` 印证海报 JSON、`global` 全局、`character` 角色匹配）；`--prompt-only` 只打印提示词包（不出网、不需要 Key）。与网页版同一套提示词、Key 解析与安全边界。
 - 七项辅助信息（星座、命卦、星宿、胎元、身宫、命宫、胎息）由 `web/supplement.py` 按通行口径补算，页面标注「本页补算 · 脚本未输出 · 非古籍原文 · 不作断语」，不写入事实单。星宿按**出生农历**（`bazi.input.lunar`）起算；与紫微晚子时换日安星日不同时，会在说明里注明差异。
 - 密码只是本机界面锁（`localStorage` 中加盐 SHA-256 摘要），不加密数据、不替代系统账户，刷新后会重新询问模式。
-- **Windows 桌面应用（可选）**：`python web/tools/build_exe.py` 把网页版打成绿色目录版 `dist/sanming-hecan/`（PyInstaller onedir + pywebview / Edge WebView2，仅打包时需要依赖；运行机器无需 Python，Win11 自带 WebView2 运行时）。双击 `sanming-hecan.exe` 打开**独立应用窗口**（自己的任务栏图标与标题栏，不是浏览器标签页），关窗即退出；排盘引擎在进程内运行（`web/engine.py`），不再每次请求拉起子进程；单实例；导出文件走系统「另存为」对话框。`--no-gui` 可走命令行方式。详见 [`web/README.md`](web/README.md)。
+- **桌面应用（Windows / macOS / Linux，可选）**：`python web/tools/build_exe.py` 把网页版打成桌面应用（PyInstaller onedir + pywebview，仅打包时需要依赖；运行机器无需 Python）——Windows 为 `dist/sanming-hecan/` 绿色目录版（Edge WebView2，Win11 自带运行时），macOS 为 `dist/sanming-hecan.app` + `dist/sanming-hecan-2.0.0-macos.zip`（WKWebView；未签名 / 未公证，首次打开需右键 → 打开），Linux 为 `dist/sanming-hecan/` + `dist/sanming-hecan-2.0.0-linux-x64.tar.gz`（含 `install.sh` 与 `.desktop` 入口；需系统 GTK3 + WebKit2GTK）。双击打开**独立应用窗口**（自己的任务栏图标与标题栏，不是浏览器标签页），关窗即退出；排盘引擎在进程内运行（`web/engine.py`），不再每次请求拉起子进程；单实例；导出文件走系统「另存为」对话框；`--no-gui` 可走命令行方式。Windows 另可用 `python web/tools/build_release.py` 出 Inno Setup 安装包 `sanming-hecan-setup-2.0.0.exe`（按当前用户装到 `%LOCALAPPDATA%\Programs\sanming-hecan`，开始菜单「三命合参」，在「应用和功能」里注册卸载项，安装时检测 WebView2 运行时）。**自动更新**：顶栏 ⟳「检查更新」按钮（仅在你点击时才访问 GitHub Releases，应用启动与排盘过程不联网）→ 发现新版本 → 下载并按 SHA-256 校验 → Windows 上「立即安装并重启」（应用退出后静默运行安装程序，装完自动打开新版本），macOS / Linux 在文件管理器中显示已校验的压缩包，按提示手动覆盖。三平台产物与 `SHA256SUMS.txt` 发布在 [GitHub Releases](https://github.com/Kennyshhy/bazi-ziwei/releases)（tag `v*` 由 CI 构建；macOS / Linux 产物由 CI 构建、未经本机实测）。详见 [`web/README.md`](web/README.md)。
 
 ---
 
@@ -142,6 +142,9 @@ sanming-hecan/
 ├── README.md
 ├── LICENSE                               # MIT（本项目原创部分）
 ├── NOTICE.md                             # 上游归属与许可
+├── .github/workflows/
+│   ├── tests.yml                         # CI：3.9 / 3.12 / 3.13 × ubuntu / windows 测试矩阵 + Windows 桌面打包与冒烟
+│   └── release.yml                       # tag v* 触发：三平台构建 → 合并资产与 SHA256SUMS.txt → 创建 GitHub Release
 ├── scripts/
 │   ├── sanming.py                        # 统一 CLI（支持 --format markdown|json|text）
 │   └── lib/
@@ -167,6 +170,7 @@ sanming-hecan/
 │   ├── test_sanming.py                   # 42 项回归与功能校验测试（含算法补层/树状文本与 MingLi-Bench 32 例对照）
 │   ├── test_web_ai.py                    # 46 项网页端 AI / 提示词 / 海报 / 角色匹配 / 页面补算 / harness Key 复用 / 命令行测试（本机 mock 接口）
 │   ├── test_desktop_engine.py            # 10 项进程内排盘引擎 / 桌面外壳 / 路径解析测试
+│   ├── test_updater.py                   # 19 项更新检查 / 下载校验 / 安装路径保护 / 服务端更新接口测试（不访问真实网络）
 │   └── fixtures/
 │       ├── ziwei_iztro_ref.json          # iztro 2.5.0 对照样例
 │       └── mingli_bench_ziwei_32.json    # MingLi-Bench（MIT）32 例预排盘对照数据
@@ -175,19 +179,27 @@ sanming-hecan/
 │   ├── sample_interpretation.md          # 示例：开发者完整解读版（结构化 Markdown）
 │   └── sample_interpretation_querent.txt # 示例：询问者纯文字版（同盘严格零 Markdown 白话）
 └── web/                                  # 本地可交互网页（纯标准库服务 + 原生前端，详见 web/README.md）
-    ├── server.py                         # 本地 HTTP 服务与 JSON API（含 /api/poster、/api/tree；--gui 打开桌面窗口）
+    ├── server.py                         # 本地 HTTP 服务与 JSON API（含 /api/poster、/api/tree、/api/update/*；--gui 打开桌面窗口）
     ├── engine.py                         # 进程内排盘引擎：把 scripts/sanming.py 当模块加载，在当前进程内调用（不再派生 Python 子进程）
-    ├── app_paths.py                      # 源码 / 打包（_MEIPASS）路径解析的唯一一处判断
+    ├── app_paths.py                      # 源码 / 打包（_MEIPASS）路径解析 + 用户数据目录与平台标记（Windows / macOS / Linux）
+    ├── updater.py                        # 检查更新 / 下载并校验 SHA-256 / 启动安装：仅用户点击时联网，只接受 GitHub 地址与 updates 目录内文件
     ├── supplement.py                     # 七项辅助信息补算（非脚本输出、不作断语）
     ├── ai.py                             # AI 解读：六类提示词（bazi/ziwei/zonghe/poster/global/character）、提示词包、接口调用、harness 环境变量 Key 自动检测
     ├── ai_cli.py                         # AI 解读命令行（--status / --test / --kind … / --prompt-only；与网页版同一套 Key 解析）
     ├── posters.py                        # 单文件水墨海报渲染（八字四柱 / 紫微十二宫 / 综合印证本地事实版与 AI 版）
-    ├── desktop.py                        # 桌面应用外壳（pywebview / Edge WebView2）：独立窗口、单实例、任务栏图标、另存为对话框
+    ├── desktop.py                        # 桌面应用外壳（pywebview：Windows Edge WebView2 / macOS WKWebView / Linux WebKit2GTK）：独立窗口、单实例、任务栏图标、另存为对话框
     ├── templates/                        # 海报样式与页面骨架（poster-base / bazi-pan / ziwei-pan / zonghe-poster 的 css 与 html）
     ├── daming1566.py                     # 《大明王朝1566》角色性格卡（角色匹配环节素材）
-    ├── static/                           # 单页前端（index.html / css / js，含 js/ai.js 与 favicon.ico）
-    ├── tools/smoke_api.py                # API 冒烟测试
-    ├── tools/build_exe.py                # 打包 Windows 桌面应用（PyInstaller onedir + pywebview；python web/tools/build_exe.py）
+    ├── static/
+    │   ├── index.html · css/styles.css · js/*.js   # 单页前端（含 js/ai.js 与 js/update.js：顶栏 ⟳「检查更新」）
+    │   ├── favicon.ico · favicon.svg               # Windows exe / 窗口图标
+    │   └── icon.png                                # macOS / Linux 窗口图标（macOS 的 .icns 由 build_exe.py 用 sips/iconutil 生成）
+    ├── tools/
+    │   ├── smoke_api.py                  # API 冒烟测试
+    │   ├── build_exe.py                  # 打包桌面应用（PyInstaller onedir + pywebview；Windows / macOS / Linux）
+    │   ├── build_release.py              # 发布构建：测试 → 打包 → Windows 安装包 → dist/release/ + SHA256SUMS.txt
+    │   ├── installer.iss                 # Windows 安装程序（Inno Setup 6：当前用户安装、开始菜单、卸载项、WebView2 检测）
+    │   └── ChineseSimplified.isl         # Inno Setup 社区非官方简体中文向导翻译（仅安装向导文本）
     └── README.md
 ```
 
@@ -200,7 +212,7 @@ cd sanming-hecan
 python -m unittest discover -s tests -v
 ```
 
-当前结果：**98 项测试全部通过**（仅标准库；`tests/test_sanming.py` 42 项 + `tests/test_web_ai.py` 46 项 + `tests/test_desktop_engine.py` 10 项）。覆盖：
+当前结果：**117 项测试全部通过**（仅标准库；`tests/test_sanming.py` 42 项 + `tests/test_web_ai.py` 46 项 + `tests/test_desktop_engine.py` 10 项 + `tests/test_updater.py` 19 项）。覆盖：
 
 - 八字/历法：1990-05-15 午时男命四柱/顺排/起运/大运；立春换年；晚子时换日；六字（时辰未知）；农历往返；1985-02-10 农历月序修正；2023 闰二月；**1500–2500 扩展查表**；真太阳时秒级均时差；夏令时 `auto/standard/clock` 策略。
 - 算法补层与树状文本：`bazi.enrich` 格局 / 旺衰 / 调候 / 五行统计 / 月令旺相 / 天干关系 / 地支关系（含六冲、六害、暗合、拱合拱会）/ 整柱判定 / 自坐星运纳音；事实单【算法补层 · 参考信号】；`--format text` 文墨天机风格树状文本（紫微十二宫 + 八字四柱/大运/分析流年/算法补层/口径与警告；时辰未知降级）。
@@ -211,6 +223,7 @@ python -m unittest discover -s tests -v
 - 交互协议：SKILL.md 与 interpretation-protocol.md 的开局模式询问、开发者全局视图要求、询问者逐步校准流程与“直接给结论”降级声明。
 - CLI：`all` JSON/Markdown/Text、真太阳时 + 夏令时、单命令、农历与阳历一致、`--mode` 双模式（含 `dev/full/plain/user` 别名与非法值报错）及询问者纯文字示例的零 Markdown / 去术语自动校验。
 - 网页端 AI 与补算（`tests/test_web_ai.py`）：配置优先级（请求 > 环境变量 > 默认）、输入校验与 API Key 不回显；六类提示词（八字独立 / 紫微独立 / 综合印证 / 印证海报 JSON / 全局 / 角色）与提示词包、`reports` 嵌入；三张本地海报（八字 / 紫微 / 综合印证本地事实版）与 AI JSON 海报（解析、归一化、套版）；`/api/poster`、`/api/tree` 与 `/api/interpret(kind=poster)` 联动；本机 mock 的 OpenAI 兼容 / Anthropic 调用（请求头、`max_completion_tokens` / `fallbacks` 回退重试、refusal、截断、错误映射与脱敏）；`server.api_ai_prompt / api_interpret / api_ai_test` 端到端；星宿按出生农历（含闰月与紫微安星日差异说明）；**harness 环境变量 Key 自动复用**（`ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_BASE_URL` / `ANTHROPIC_MODEL`、`DEEPSEEK_API_KEY`、`OPENAI_API_KEY` + `OPENAI_BASE_URL` / `OPENAI_MODEL` 检测，请求/SANMING Key 优先，主机不匹配拒绝携带并在报错点名来源变量，`env_status` 的 `keySource` / `keyLabel` 不回显 Key）与 **`web/ai_cli.py` 命令行**（`--status`、`--prompt-only`、缺参退出码、经本机 mock 用 harness Key 端到端生成）。
+- 自动更新与发布（`tests/test_updater.py`，不访问真实网络）：版本号解析与比较、正式版筛选（跳过草稿 / 预发布）、按平台挑资产（Windows `sanming-hecan-setup-<ver>.exe` / macOS `sanming-hecan-<ver>-macos.zip` / Linux `sanming-hecan-<ver>-linux-x64.tar.gz`）、只接受 GitHub 域名的 https 地址、网络错误可读信息；期望 SHA-256 取自资产 `digest` 或发布附件 `SHA256SUMS.txt`；下载校验与校验失败后删除残留；安装只允许 `user_data_dir()/updates/` 内的文件；Windows 更新助手等待旧进程退出后再运行安装程序；`/api/update/check` 路由与更新错误映射 502、`/api/update/download` 在已是最新时返回 400、`/api/update/install` 拒绝非法文件名。
 
 > 详细来源、校勘、农历查表验证和已知局限见 `references/sources.md`。
 
@@ -238,6 +251,7 @@ python -m unittest discover -s tests -v
 - 古籍底本为维基文库社区录入本，非纸本学术校勘；正式论文引用请核对权威出版物。
 - 网页端 AI 解读调用的是用户自行配置的第三方模型接口，输出由该模型生成，可能出现幻觉或与事实单不符；角色匹配纯属娱乐，不作为任何现实判断依据。
 - 算法补层（`bazi.enrich`）为通行子平口径的简化算法，属参考信号：旺衰临界、格局模糊、缺时辰等边界情况置信度会标低，与排盘事实冲突时以事实为准；海报（本地事实版与 AI 印证版）仅供文化研究与娱乐参考，不构成决策依据。
+- 桌面应用与自动更新：Windows / macOS / Linux 构建均未做代码签名（Windows 首次运行会弹 SmartScreen 提示；macOS 未公证，首次打开需右键 → 打开）；macOS / Linux 产物由 CI 构建、未经本机实测，Linux 还需系统已装 GTK3 + WebKit2GTK；更新只在用户点击 ⟳「检查更新」时联网，且每次下载完整安装包（无增量更新）；SHA-256 校验只防传输损坏，不能防发布账号被篡改；没有托盘图标、开机自启与文件关联。
 - 完整清单见 `references/sources.md` 第 4 节。
 
 ---

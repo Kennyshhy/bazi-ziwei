@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import os
 import sys
 import threading
 import unittest
@@ -18,6 +19,10 @@ import app_paths  # noqa: E402
 import desktop  # noqa: E402
 import engine  # noqa: E402
 import server  # noqa: E402
+
+for _tools in (str(ROOT / "web" / "tools"),):
+    if _tools not in sys.path:
+        sys.path.insert(0, _tools)
 
 CHART_ARGS = ["all", "--solar", "1990-05-15", "--hour", "12:00", "--sex", "男",
               "--now", "2026-12-23", "--format", "json"]
@@ -104,12 +109,36 @@ class ServerWiringTest(unittest.TestCase):
         self.assertTrue(callable(desktop.show_error))
         self.assertIn("sanming-hecan", str(desktop._storage_dir()))
 
+    def test_linux_install_script_uses_absolute_desktop_paths(self):
+        """Linux 安装脚本生成的 .desktop 必须用绝对路径（Exec / Icon 相对路径在应用菜单里无效）。"""
+        import build_exe
+
+        sh = build_exe.LINUX_INSTALL_SH
+        self.assertIn("Exec=$DEST/sanming-hecan", sh)
+        self.assertIn("Icon=$DEST/_internal/web/static/icon.png", sh)
+        self.assertIn("StartupWMClass=Sanming-hecan", sh)
+        self.assertNotIn("Exec=sanming-hecan/sanming-hecan", sh)
+
+    def test_gui_failure_hint_per_platform(self):
+        hint = server._gui_failure_hint()
+        if sys.platform == "win32":
+            self.assertIn("WebView2", hint)
+        elif sys.platform == "darwin":
+            self.assertIn("PyObjC", hint)
+        else:
+            self.assertIn("WebKit2GTK", hint)
+
     def test_single_instance_mutex(self):
-        """同一进程内第二次获取同名互斥体应判定为“已有实例”。"""
+        """同一进程内第二次获取同名互斥体应判定为“已有实例”（用独立互斥体名，不受本机正在运行的应用影响）。"""
         if sys.platform != "win32":
             self.skipTest("Windows only")
-        self.assertTrue(desktop.acquire_single_instance())
-        self.assertFalse(desktop.acquire_single_instance())
+        orig = desktop._MUTEX_NAME
+        desktop._MUTEX_NAME = f"Local\\sanming-hecan-test-{os.getpid()}"
+        try:
+            self.assertTrue(desktop.acquire_single_instance())
+            self.assertFalse(desktop.acquire_single_instance())
+        finally:
+            desktop._MUTEX_NAME = orig
 
 
 if __name__ == "__main__":

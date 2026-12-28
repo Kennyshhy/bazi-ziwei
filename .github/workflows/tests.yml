@@ -65,3 +65,74 @@ jobs:
           } finally {
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           }
+
+  desktop-linux:
+    name: linux · 桌面应用打包与冒烟
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies (GTK3 + WebKit2GTK + PyGObject)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-webkit2-4.1 gir1.2-gtk-3.0 python3-pip
+
+      - name: Install build dependencies
+        run: python3 -m pip install "pyinstaller>=6.11" "pywebview>=6"
+
+      - name: Build Linux bundle
+        run: python3 web/tools/build_exe.py
+
+      - name: Verify bundle (WebKit2 typelib + absolute desktop entry)
+        run: |
+          ls -l dist
+          test -f dist/sanming-hecan/_internal/gi_typelibs/WebKit2-4.1.typelib || \
+            test -f dist/sanming-hecan/_internal/gi_typelibs/WebKit2-4.0.typelib
+          tar -xzf dist/sanming-hecan-*-linux-x64.tar.gz -C "$RUNNER_TEMP"
+          grep -q 'Exec=\$DEST/sanming-hecan' "$RUNNER_TEMP/install.sh"
+          grep -q 'Icon=\$DEST/_internal/web/static/icon.png' "$RUNNER_TEMP/install.sh"
+          echo "Linux bundle verified"
+
+      - name: Smoke test packaged app (CLI mode)
+        run: |
+          xvfb-run -a dist/sanming-hecan/sanming-hecan --no-gui --port 8791 &
+          APP_PID=$!
+          for i in $(seq 1 40); do
+            sleep 0.5
+            if curl -fsS http://127.0.0.1:8791/api/health >/dev/null 2>&1; then break; fi
+          done
+          python3 web/tools/smoke_api.py http://127.0.0.1:8791
+          rc=$?
+          kill $APP_PID 2>/dev/null || true
+          exit $rc
+
+  desktop-macos:
+    name: macos · 桌面应用打包与冒烟
+    runs-on: macos-13
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install build dependencies
+        run: python -m pip install "pyinstaller>=6.11" "pywebview>=6"
+
+      - name: Build macOS app bundle
+        run: python web/tools/build_exe.py
+
+      - name: Smoke test packaged app (CLI mode)
+        run: |
+          ls -l dist
+          test -d dist/sanming-hecan.app
+          dist/sanming-hecan.app/Contents/MacOS/sanming-hecan --no-gui --port 8792 &
+          APP_PID=$!
+          for i in $(seq 1 40); do
+            sleep 0.5
+            if curl -fsS http://127.0.0.1:8792/api/health >/dev/null 2>&1; then break; fi
+          done
+          python web/tools/smoke_api.py http://127.0.0.1:8792
+          rc=$?
+          kill $APP_PID 2>/dev/null || true
+          exit $rc

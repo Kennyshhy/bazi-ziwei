@@ -27,6 +27,7 @@ import os
 import re
 import sys
 import threading
+import time
 import traceback
 import webbrowser
 from datetime import date
@@ -37,6 +38,7 @@ from urllib.parse import unquote, urlparse
 import ai as ai_mod
 import engine
 import posters
+import updater
 from app_paths import FROZEN, repo_root, static_dir
 from supplement import compute_supplement
 
@@ -636,6 +638,74 @@ def api_classics() -> dict:
 
 
 # ---------------------------------------------------------------------------
+# 更新（仅用户主动点击「检查更新」时联网；见 updater.py）
+# ---------------------------------------------------------------------------
+
+_HTTPD = None
+_GUI_MODE = False
+
+
+def _shutdown_app() -> None:
+    """退出应用：桌面模式关窗口（run_app 随后停服），命令行模式停 httpd。"""
+    if _GUI_MODE:
+        try:
+            import desktop
+            desktop.quit_app()
+            return
+        except Exception:
+            if VERBOSE:
+                traceback.print_exc()
+    try:
+        if _HTTPD is not None:
+            _HTTPD.shutdown()
+    except Exception:
+        pass
+
+
+def _schedule_shutdown(delay: float = 1.0) -> None:
+    """退出应用：先优雅关闭；若 5 秒后仍未退出则强制结束，避免升级被单实例互斥体卡住。"""
+    def run() -> None:
+        time.sleep(delay)
+        _shutdown_app()
+        time.sleep(5.0)
+        os._exit(0)
+
+    threading.Thread(target=run, name="sanming-quit", daemon=True).start()
+
+
+def api_update_check() -> dict:
+    return updater.check(skill_version())
+
+
+def api_update_download(body: dict) -> dict:
+    """重新查询发布（不信任前端传来的 URL），下载并校验当前平台安装包。"""
+    current = skill_version()
+    rel = updater.fetch_release(current)
+    info = updater.summarize(rel, current, updater.platform_tag())
+    if rel is None or not info["hasUpdate"]:
+        raise BadRequest("当前已是最新版本，无需更新")
+    tag = str(body.get("tag") or "").strip()
+    if tag and tag != info["tag"]:
+        raise BadRequest("发现新的发布，请重新检查更新")
+    if not info.get("asset"):
+        raise BadRequest(f"该发布没有 {info['platform']} 平台的安装包")
+    res = updater.download(rel)
+    res.pop("path", None)  # 不向前端暴露本机绝对路径
+    res.update({"latest": info["latest"], "tag": info["tag"]})
+    return res
+
+
+def api_update_install(body: dict) -> dict:
+    name = str(body.get("filename") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9._+-]+", name):
+        raise BadRequest("安装包文件名不合法")
+    res = updater.install(updater.updates_dir() / name)
+    if res.get("exiting"):
+        _schedule_shutdown(1.2)
+    return res
+
+
+# ---------------------------------------------------------------------------
 # HTTP Handler
 # ---------------------------------------------------------------------------
 
@@ -709,7 +779,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(api_classics())
             if path == "/api/ai/status":
                 return self._send_json(api_ai_status())
+            if path == "/api/update/check":
+                return self._send_json(api_update_check())
             return self._send_error_json(404, "未找到该资源")
+        except updater.UpdateError as exc:
+            return self._send_error_json(502, str(exc))
         except UpstreamError as exc:
             return self._send_error_json(422, str(exc))
         except Exception as exc:  # noqa: BLE001
@@ -731,6 +805,8 @@ class Handler(BaseHTTPRequestHandler):
             "/api/ai/test": api_ai_test,
             "/api/poster": api_poster,
             "/api/tree": api_tree,
+            "/api/update/download": api_update_download,
+            "/api/update/install": api_update_install,
         }
         handler = routes.get(path)
         if handler is None:
@@ -759,6 +835,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_error_json(400, str(exc))
         except UpstreamError as exc:
             self._send_error_json(422, str(exc))
+        except updater.UpdateError as exc:
+            self._send_error_json(502, str(exc))
         except ai_mod.AiProviderError as exc:
             self._send_error_json(502, str(exc))
         except Exception as exc:  # noqa: BLE001
@@ -770,6 +848,18 @@ class Handler(BaseHTTPRequestHandler):
 # ---------------------------------------------------------------------------
 # 启动
 # ---------------------------------------------------------------------------
+
+def _gui_failure_hint() -> str:
+    """桌面窗口打不开时按平台给出的排查提示。"""
+    if sys.platform == "win32":
+        return ("请确认已安装 Microsoft Edge WebView2 运行时（Windows 11 自带），\n"
+                "或改用命令行方式运行：sanming-hecan.exe --no-gui --port 8766")
+    if sys.platform == "darwin":
+        return ("请确认使用 macOS 打包产物（已自带 pywebview / PyObjC），\n"
+                "或改用命令行方式运行：sanming-hecan --no-gui --port 8766")
+    return ("请确认系统已安装 GTK3 + WebKit2GTK（如 sudo apt install python3-gi python3-gi-cairo gir1.2-webkit2-4.1 gir1.2-gtk-3.0），\n"
+            "或改用命令行方式运行：sanming-hecan --no-gui --port 8766")
+
 
 class _LocalHTTPServer(ThreadingHTTPServer):
     """本机回环服务实例：Windows 下关闭 SO_REUSEADDR。
@@ -853,6 +943,10 @@ def main(argv: list[str] | None = None) -> int:
     shown_host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
     url = f"http://{shown_host}:{port}/"
 
+    global _HTTPD, _GUI_MODE
+    _HTTPD = httpd
+    _GUI_MODE = use_gui
+
     if use_gui:
         try:
             import desktop
@@ -865,9 +959,7 @@ def main(argv: list[str] | None = None) -> int:
             except Exception:
                 pass
             return _fatal(
-                f"无法打开桌面窗口：{exc}\n\n"
-                "请确认已安装 Microsoft Edge WebView2 运行时（Windows 11 自带），\n"
-                "或改用命令行方式运行：sanming-hecan.exe --no-gui --port 8766"
+                f"无法打开桌面窗口：{exc}\n\n" + _gui_failure_hint()
             )
 
     print("=" * 56)

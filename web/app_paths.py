@@ -42,5 +42,37 @@ def static_dir() -> Path:
 
 
 def icon_path() -> Path | None:
+    """Windows 用 .ico（exe / 窗口图标）。"""
     p = WEB_DIR / "static" / "favicon.ico"
     return p if p.is_file() else None
+
+
+def icon_png_path() -> Path | None:
+    """macOS / Linux 用 PNG（pywebview 在 GTK / Qt 下只收 PNG）。"""
+    p = WEB_DIR / "static" / "icon.png"
+    return p if p.is_file() else None
+
+
+def user_data_dir() -> Path:
+    """每用户数据目录（WebView 缓存、单实例锁、更新下载）：
+
+    - Windows: %LOCALAPPDATA%\\sanming-hecan
+    - macOS:   ~/Library/Application Support/sanming-hecan
+    - Linux:   $XDG_DATA_HOME/sanming-hecan 或 ~/.local/share/sanming-hecan
+    """
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = str(Path.home() / "Library" / "Application Support")
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(base) / "sanming-hecan"
+
+
+def platform_tag() -> str:
+    """发布产物名里用的平台标记（与 updater.ASSET_PATTERNS 对应）。"""
+    if sys.platform == "win32":
+        return "windows"
+    if sys.platform == "darwin":
+        return "macos"
+    return "linux"
