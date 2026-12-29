@@ -1,12 +1,20 @@
 """对本地服务做一轮 API 冒烟测试（不依赖前端）。
 
-用法：python -X utf8 tools/smoke_api.py [base_url]
+用法：python -X utf8 web/tools/smoke_api.py [base_url]
 默认 base_url = http://127.0.0.1:8765
 """
 import json
 import sys
 import urllib.error
 import urllib.request
+
+# Windows 控制台 / 重定向管道的默认编码可能是 GBK / cp1252；
+# 用例详情含中文与 Unicode 符号（如「−」），不强制 UTF-8 会抛 UnicodeEncodeError 而误报失败。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8765").rstrip("/")
 FAILS = []

@@ -18,10 +18,10 @@ import re
 import sys
 from pathlib import Path
 
-from app_paths import WEB_DIR  # 源码 / 冻结（_MEIPASS）路径解析统一在 app_paths.py
+from app_paths import WEB_DIR, repo_root  # 源码 / 冻结（_MEIPASS）路径解析统一在 app_paths.py
 
 TEMPLATE_DIR = WEB_DIR / "templates"
-LIB_DIR = WEB_DIR.parent / "scripts" / "lib"
+LIB_DIR = repo_root() / "scripts" / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 

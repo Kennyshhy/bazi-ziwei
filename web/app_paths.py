@@ -1,14 +1,20 @@
 # -*- coding: utf-8 -*-
 """三命合参 · 运行形态路径解析（源码 / PyInstaller 冻结共用的唯一一处判断）。
 
-冻结（打包）后，仓库布局原样保留在 PyInstaller 的资源目录里（onedir 的 `_internal/`，
-即 `sys._MEIPASS`）：
+仓库把「Agent 技能」与「软件」分开存放：
+
+    <repo>/skills/sanming-hecan/SKILL.md   # 技能包（scripts/ references/ assets/ examples/）
+    <repo>/web/                            # 软件（网页服务 + 桌面应用打包）
+
+冻结（打包）后，技能文件仍按原布局放进 PyInstaller 的资源目录（onedir 的
+`_internal/`，即 `sys._MEIPASS`）：
 
     <root>/web/static  <root>/web/templates
     <root>/scripts/sanming.py  <root>/scripts/lib/*.py
     <root>/assets/classics  <root>/assets/calendar
 
-源码运行时 `<root>` 就是技能仓库根目录（`web/` 的上一级）。
+源码运行时 `<root>` 是技能目录：优先 `<repo>/skills/sanming-hecan`，兼容旧布局
+（`web/` 直接位于技能目录内）与并列部署（`<repo>/repo/bazi-ziwei`）。
 """
 from __future__ import annotations
 
@@ -24,17 +30,27 @@ BUNDLE_DIR: Path | None = Path(_MEIPASS).resolve() if _MEIPASS else None
 WEB_DIR: Path = (BUNDLE_DIR / "web") if BUNDLE_DIR is not None else Path(__file__).resolve().parent
 
 
+SKILLS_DIR_NAME = "skills"
+SKILL_DIR_NAME = "sanming-hecan"
+
+
 def repo_root() -> Path:
-    """技能仓库根目录（含 scripts/sanming.py 与 assets/）。"""
+    """技能目录（含 scripts/sanming.py 与 assets/）。"""
     if BUNDLE_DIR is not None:
         return BUNDLE_DIR
     env = os.environ.get("SANMING_DIR")
     if env:
         return Path(env).resolve()
     parent = WEB_DIR.parent
-    if (parent / "scripts" / "sanming.py").exists():
-        return parent.resolve()  # web/ 位于技能仓库内
-    return (parent / "repo" / "bazi-ziwei").resolve()  # web/ 与仓库并列的独立部署布局
+    candidates = (
+        parent / SKILLS_DIR_NAME / SKILL_DIR_NAME,  # 仓库布局：<repo>/skills/sanming-hecan
+        parent,                                     # 旧布局：web/ 直接位于技能目录内
+        parent / "repo" / "bazi-ziwei",             # 独立部署：web/ 与技能仓库并列
+    )
+    for cand in candidates:
+        if (cand / "scripts" / "sanming.py").is_file():
+            return cand.resolve()
+    return candidates[0].resolve()
 
 
 def static_dir() -> Path:

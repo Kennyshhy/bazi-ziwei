@@ -4,7 +4,7 @@
 
 ## 开发与测试
 
-- 运行时只依赖 Python 3.9+ 标准库；请勿在 `scripts/` 中引入第三方运行时依赖。
+- 运行时只依赖 Python 3.9+ 标准库；请勿在 `skills/sanming-hecan/scripts/` 中引入第三方运行时依赖。
 - 修改后至少运行：
 
 ```bash
@@ -12,7 +12,7 @@ python -m unittest discover -s tests -v
 ```
 
 - 涉及排盘算法（八字、紫微、梅花、六爻）的修改，请补充可复现的测试；涉及紫微的修改，请说明与《紫微斗数全书》及 iztro 对照的结果，并标注流派/版本差异。
-- 修改古籍引文时，必须给出维基文库可核验的底本链接与篇名；禁止凭记忆补写或把大意写成原文。校勘处理请同步更新 `references/sources.md`。
+- 修改古籍引文时，必须给出维基文库可核验的底本链接与篇名；禁止凭记忆补写或把大意写成原文。校勘处理请同步更新 `skills/sanming-hecan/references/sources.md`。
 
 ## 解读协议
 
@@ -24,7 +24,7 @@ python -m unittest discover -s tests -v
 
 1. 从 `main` 建分支，保持提交聚焦；
 2. 写明改动动机、测试结果、以及任何口径变化；
-3. 若新增数据文件，请在 `NOTICE.md` / `references/sources.md` 说明来源与许可。
+3. 若新增数据文件，请在 `NOTICE.md` / `skills/sanming-hecan/references/sources.md` 说明来源与许可。
 
 ## 许可
 

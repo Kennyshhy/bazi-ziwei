@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Regression tests for sanming-hecan (stdlib unittest only).
 
-Run:  python -m unittest discover -s tests -v   (from skill root)
+Run:  python -m unittest discover -s tests -v   (from repo root)
 """
 import json
 import subprocess
@@ -11,8 +11,9 @@ from datetime import date, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LIB = ROOT / "scripts" / "lib"
-SCRIPTS = ROOT / "scripts"
+SKILL = ROOT / "skills" / "sanming-hecan"
+LIB = SKILL / "scripts" / "lib"
+SCRIPTS = SKILL / "scripts"
 sys.path.insert(0, str(LIB))
 sys.path.insert(0, str(SCRIPTS))
 
@@ -23,7 +24,7 @@ import meihua_core as mh  # noqa: E402
 import liuyao_core as ly  # noqa: E402
 import sanming as sm  # noqa: E402
 
-CLI = ROOT / "scripts" / "sanming.py"
+CLI = SKILL / "scripts" / "sanming.py"
 
 
 class BaziTests(unittest.TestCase):
@@ -380,7 +381,7 @@ class MeihuaTests(unittest.TestCase):
         self.assertEqual(rd["relations"]["yong_to_ti"]["relation"], "比和")
 
     def test_zhouyi_dataset(self):
-        data = json.loads((ROOT / "assets" / "classics" / "zhouyi.json").read_text(encoding="utf-8"))
+        data = json.loads((SKILL / "assets" / "classics" / "zhouyi.json").read_text(encoding="utf-8"))
         self.assertEqual(len(data), 64)
         self.assertEqual(len({h["name"] for h in data}), 64)
         for h in data:
@@ -543,7 +544,7 @@ class LiuyaoTests(unittest.TestCase):
 
 class QuoteAndCliTests(unittest.TestCase):
     def test_quotes_bank(self):
-        q = json.loads((ROOT / "assets" / "classics" / "quotes.json").read_text(encoding="utf-8"))
+        q = json.loads((SKILL / "assets" / "classics" / "quotes.json").read_text(encoding="utf-8"))
         ids = set()
         total = 0
         for sec in ("bazi", "ziwei", "meihua", "liuyao", "zhouyi"):
@@ -553,7 +554,7 @@ class QuoteAndCliTests(unittest.TestCase):
                 ids.add(item["id"])
                 total += 1
         self.assertGreaterEqual(total, 60)
-        md = (ROOT / "references" / "classical-quotes.md").read_text(encoding="utf-8")
+        md = (SKILL / "references" / "classical-quotes.md").read_text(encoding="utf-8")
         self.assertIn("初筮告，再三渎，渎则不告", md)
         self.assertIn("旺则宜泄宜伤，衰则喜帮喜助", md)
         self.assertNotIn("体gin", md)
@@ -650,13 +651,13 @@ class QuoteAndCliTests(unittest.TestCase):
         self.assertEqual(j1["bazi"]["pillars"], j2["bazi"]["pillars"])
 
     def test_no_leftover_junk_in_docs(self):
-        for p in list((ROOT / "references").glob("*.md")) + [ROOT / "SKILL.md"]:
+        for p in list((SKILL / "references").glob("*.md")) + [SKILL / "SKILL.md"]:
             txt = p.read_text(encoding="utf-8")
             for bad in ["体gin", "if False", "TODO", "placeholder"]:
                 self.assertNotIn(bad, txt, msg="%s contains %s" % (p.name, bad))
 
     def test_skill_frontmatter(self):
-        txt = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        txt = (SKILL / "SKILL.md").read_text(encoding="utf-8")
         self.assertTrue(txt.startswith("---\n"))
         front = txt.split("---", 2)[1]
         self.assertIn("name: sanming-hecan", front)
@@ -702,13 +703,13 @@ class QuoteAndCliTests(unittest.TestCase):
         self.assertEqual(p_bad.returncode, 2)
 
     def test_dual_mode_docs_and_querent_example(self):
-        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        proto = (ROOT / "references" / "interpretation-protocol.md").read_text(encoding="utf-8")
+        skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        proto = (SKILL / "references" / "interpretation-protocol.md").read_text(encoding="utf-8")
         for doc in (skill, proto):
             self.assertIn("developer", doc)
             self.assertIn("querent", doc)
             self.assertIn("零 Markdown", doc)
-        qtxt = (ROOT / "examples" / "sample_interpretation_querent.txt").read_text(encoding="utf-8")
+        qtxt = (SKILL / "examples" / "sample_interpretation_querent.txt").read_text(encoding="utf-8")
         self.assertGreaterEqual(len(qtxt.strip()), 400)
         # 严格零 Markdown 校验
         for bad_md in ("#", "**", "*", "`", "|", ">", "---", "- ["):
@@ -726,8 +727,8 @@ class QuoteAndCliTests(unittest.TestCase):
             self.assertIn(must_have, qtxt)
 
     def test_mode_open_question_and_interactive_protocol_docs(self):
-        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        proto = (ROOT / "references" / "interpretation-protocol.md").read_text(encoding="utf-8")
+        skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        proto = (SKILL / "references" / "interpretation-protocol.md").read_text(encoding="utf-8")
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         for kw in ("开局", "开发者模式", "询问者模式", "全局", "校准"):
             self.assertIn(kw, skill)

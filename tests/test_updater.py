@@ -12,7 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
-for _p in (str(WEB), str(ROOT / "scripts" / "lib"), str(ROOT / "scripts")):
+SKILL = ROOT / "skills" / "sanming-hecan"
+for _p in (str(WEB), str(SKILL / "scripts" / "lib"), str(SKILL / "scripts")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 

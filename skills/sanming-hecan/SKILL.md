@@ -273,6 +273,8 @@ python scripts/sanming.py all --solar 1990-05-15 --hour 12:00 --sex 男 --now 20
 
 ## 7. 文件地图
 
+本技能包位于仓库的 `skills/sanming-hecan/`，与软件（仓库根目录的 `web/`）分开放置。安装技能时只需拷贝 `sanming-hecan/` 目录，不需要 `tests/` 与 `web/`。
+
 ```
 sanming-hecan/
 ├── SKILL.md                              # 本文件：入口、双模式路由、流程与检查清单
@@ -293,15 +295,10 @@ sanming-hecan/
 ├── assets/
 │   ├── calendar/lunar_1500_2500.json     # 查表农历（主覆盖 1500–2500，含边界年）
 │   └── classics/                         # zhouyi.json / meihua_classic.json / quotes.json
-├── tests/                                # 回归与校验测试（test_sanming.py / test_web_ai.py + fixtures）
-├── examples/
-│   ├── sample_fact_sheet.md              # 示例事实单（由脚本生成）
-│   ├── sample_interpretation.md          # 示例：开发者完整解读版（Markdown）
-│   └── sample_interpretation_querent.txt # 示例：询问者纯文字版（同盘严格零 Markdown 白话）
-└── web/                                  # 可选本地网页版：排盘台 + AI 解读 / 海报（见 web/README.md）
-    ├── server.py                         # 本地 HTTP 服务与 JSON API（含 /api/poster、/api/tree）
-    ├── ai.py                             # 六类 AI 提示词（bazi/ziwei/zonghe/poster/global/character）+ harness 环境变量 Key 自动检测
-    ├── ai_cli.py                         # AI 解读命令行（--status/--test/--kind/--prompt-only；与网页版同一套 Key 解析）
-    ├── posters.py                        # 单文件水墨海报渲染（八字四柱 / 紫微十二宫 / 综合印证）
-    └── templates/                        # 海报样式与页面骨架：poster-base.css、bazi-pan.css|html、ziwei-pan.css|html、zonghe-poster.css|html
+└── examples/
+    ├── sample_fact_sheet.md              # 示例事实单（由脚本生成）
+    ├── sample_interpretation.md          # 示例：开发者完整解读版（Markdown）
+    └── sample_interpretation_querent.txt # 示例：询问者纯文字版（同盘严格零 Markdown 白话）
 ```
+
+> 仓库级目录（不属于技能包本体）：`tests/` 为技能与软件共用的回归测试；`web/` 为可选的本地网页版与桌面应用（排盘台 + AI 解读 / 海报，详见仓库根的 `web/README.md`）；`.github/workflows/` 为 CI。

@@ -22,16 +22,16 @@ jobs:
         include:
           - os: windows-latest
             artifact: release-windows
-          # macos-13 是 Intel x64 runner：产物在 Intel Mac 原生运行、在 Apple Silicon 经 Rosetta 2 运行
-          - os: macos-13
+          # macos-13 已退役；macos-15-intel 是 Intel x64 runner：产物在 Intel Mac 原生运行、在 Apple Silicon 经 Rosetta 2 运行
+          - os: macos-15-intel
             artifact: release-macos
           - os: ubuntu-22.04
             artifact: release-linux
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # Linux 用系统 python3（自带 python3-gi 的 gi 模块），不使用 setup-python 的独立解释器
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         if: runner.os != 'Linux'
         with:
           python-version: "3.13"
@@ -42,7 +42,7 @@ jobs:
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           PY=python; [ "$RUNNER_OS" = "Linux" ] && PY=python3
-          $PY -c "import os,sys; sys.path.insert(0,'web/tools'); import build_exe; v=build_exe.read_version(); t=os.environ['TAG'].lstrip('v'); assert v==t, f'scripts/sanming.py VERSION={v} 与标签 {t} 不一致'; print('VERSION ok:', v)"
+          $PY -c "import os,sys; sys.path.insert(0,'web/tools'); import build_exe; v=build_exe.read_version(); t=os.environ['TAG'].lstrip('v'); assert v==t, f'skills/sanming-hecan/scripts/sanming.py VERSION={v} 与标签 {t} 不一致'; print('VERSION ok:', v)"
 
       - name: Install Linux system dependencies (GTK3 + WebKit2GTK + PyGObject)
         if: runner.os == 'Linux'
@@ -92,7 +92,7 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Download all release assets
         continue-on-error: true

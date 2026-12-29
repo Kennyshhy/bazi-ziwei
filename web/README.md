@@ -17,18 +17,20 @@
 ### 前置条件
 
 - Python 3.10+（仅用标准库；技能脚本自身的要求以仓库说明为准）。
-- 技能仓库 [https://github.com/Kennyshhy/bazi-ziwei](https://github.com/Kennyshhy/bazi-ziwei) 已克隆。服务按以下顺序自动定位技能脚本：
+- 技能目录 [https://github.com/Kennyshhy/bazi-ziwei](https://github.com/Kennyshhy/bazi-ziwei) 已克隆。服务按以下顺序自动定位技能脚本：
   1. 环境变量 `SANMING_DIR`；
-  2. `web/` 位于技能仓库内时的仓库根目录（`web` 的上一级含 `scripts/sanming.py`）；
-  3. 独立部署：`web` 的上一级 `repo/bazi-ziwei`。
+  2. 本仓库内 `skills/sanming-hecan/`（`web` 上一级仓库根下的技能包，含 `scripts/sanming.py`）；
+  3. 兼容旧布局：`web/` 直接位于技能目录内（`web` 的上一级含 `scripts/sanming.py`）；
+  4. 独立部署：`web` 的上一级 `repo/bazi-ziwei`。
 
-**方式 A（推荐，本仓库自带）**：`web/` 就在技能仓库内，克隆后直接启动：
+**方式 A（推荐，本仓库自带）**：`web/` 与技能包 `skills/sanming-hecan/` 同在仓库内，克隆后直接启动：
 
 ```text
 bazi-ziwei/                ← https://github.com/Kennyshhy/bazi-ziwei
-├─ scripts/sanming.py
-├─ assets/classics/
-└─ web/                    ← 本目录
+├─ skills/sanming-hecan/   ← 技能包
+│  ├─ scripts/sanming.py
+│  └─ assets/classics/
+└─ web/                    ← 本目录（软件）
    └─ server.py
 ```
 
@@ -114,14 +116,14 @@ python web/tools/build_release.py          # 发布构建：跑测试 → 打包
 
 **Linux（由 CI 构建，未经本机实测）**
 
-- `build_exe.py` 产出 `dist/sanming-hecan/` 与 `dist/sanming-hecan-2.0.0-linux-x64.tar.gz`，压缩包内含 `sanming-hecan/` 与 `install.sh`（拷贝到 `~/.local/opt/sanming-hecan`、在 `~/.local/bin/sanming-hecan` 建软链，并现场生成带绝对路径 `Exec=` / `Icon=` 的 `~/.local/share/applications/sanming-hecan.desktop`）。构建时用系统 `python3`（需 `python3-gi`、`gir1.2-webkit2-4.1`、`gir1.2-gtk-3.0`）；`web/tools/hooks/hook-gi.repository.WebKit2.py` 负责把 WebKit2 typelib 收进包。
+- `build_exe.py` 产出 `dist/sanming-hecan/` 与 `dist/sanming-hecan-2.0.0-linux-x64.tar.gz`，压缩包内含 `sanming-hecan/` 与 `install.sh`（拷贝到 `~/.local/opt/sanming-hecan`、在 `~/.local/bin/sanming-hecan` 建软链，并现场生成带绝对路径 `Exec=` / `Icon=` 的 `~/.local/share/applications/sanming-hecan.desktop`）。构建时用系统 `python3`（需 `python3-gi`、`gir1.2-webkit2-4.1`、`gir1.2-gtk-3.0`）；`web/tools/hooks/hook-gi.repository.WebKit2.py` 负责把 WebKit2 typelib 收进包。注意 `gi.repository.WebKit2` 是运行时动态生成的模块，必须配合 `web/tools/hooks/pre_safe_import_module/hook-gi.repository.WebKit2.py`（调用 `add_runtime_module`）才会被 PyInstaller 当作运行时模块执行常规 hook，否则 typelib 不会被收集。
 - 运行需要系统已装 GTK3 + WebKit2GTK（如 Debian / Ubuntu 的 `python3-gi`、`gir1.2-webkit2-4.1`）。
 - 目前只在 CI（ubuntu-22.04）上构建与冒烟，尚未在真实 Linux 桌面上实测。
 
 **发布与 CI**
 
-- `.github/workflows/release.yml`：推送 tag `v*`（或手动指定 tag）触发，在 windows-latest / macos-13（Intel x64）/ ubuntu-22.04 上分别构建，合并资产并重算 `SHA256SUMS.txt`，用 `RELEASE_NOTES.md` 作为说明创建 GitHub Release 并上传资产。
-- `.github/workflows/tests.yml`：测试矩阵（Python 3.9 / 3.12 / 3.13 × ubuntu-22.04 / windows-latest）+ `desktop-windows` 作业（打包 onedir 应用并以 `--no-gui` 运行 `web/tools/smoke_api.py`）。
+- `.github/workflows/release.yml`：推送 tag `v*`（或手动指定 tag）触发，在 windows-latest / macos-15-intel（Intel x64）/ ubuntu-22.04 上分别构建，合并资产并重算 `SHA256SUMS.txt`，用 `RELEASE_NOTES.md` 作为说明创建 GitHub Release 并上传资产。
+- `.github/workflows/tests.yml`：测试矩阵（Python 3.9 / 3.12 / 3.13 × ubuntu-22.04 / windows-latest）+ 三平台桌面打包与冒烟作业（`desktop-windows` / `desktop-linux` / `desktop-macos`，均以 `--no-gui` 运行打包产物后调用 `web/tools/smoke_api.py`）。
 - 图标：Windows 用 `web/static/favicon.ico`，macOS / Linux 用 `web/static/icon.png`；版本资源取自 `scripts/sanming.py` 的 `VERSION`。
 
 ### 检查更新（顶栏 ⟳，仅点击时联网）
@@ -288,6 +290,7 @@ web/
 │  ├─ json_get.py            # 开发辅助：命令行取 JSON 路径
 │  ├─ build_exe.py           # 打包桌面应用（PyInstaller onedir + pywebview；Windows / macOS / Linux）
 │  ├─ build_release.py       # 发布构建：测试 → 打包 → Windows 安装包 → dist/release/ + SHA256SUMS.txt（--skip-tests）
+│  ├─ hooks/                 # PyInstaller 自定义 hook：hook-gi.repository.WebKit2.py + pre_safe_import_module/
 │  ├─ installer.iss          # Windows 安装程序（Inno Setup 6：当前用户安装、开始菜单、卸载项、WebView2 检测）
 │  └─ ChineseSimplified.isl  # Inno Setup 社区非官方简体中文向导翻译（仅安装向导文本）
 └─ README.md
@@ -426,7 +429,7 @@ python -X utf8 tools/smoke_api.py http://127.0.0.1:9000
 
 ## 常见问题
 
-- **启动提示「找不到技能脚本」**：确认 `scripts/sanming.py` 存在（`web` 在技能仓库内时位于上一级；独立部署时位于上一级 `repo/bazi-ziwei` 下），或设置 `SANMING_DIR` 指向技能仓库根目录（exe 已内置脚本与数据，不受此影响）。
+- **启动提示「找不到技能脚本」**：确认 `skills/sanming-hecan/scripts/sanming.py` 存在（`web` 在仓库根目录内时位于 `skills/sanming-hecan/`；旧布局位于 `web` 的上一级；独立部署时位于上一级 `repo/bazi-ziwei` 下），或设置 `SANMING_DIR` 指向技能目录（exe 已内置脚本与数据，不受此影响）。
 - **端口被占用**：`python server.py --port 8766`（exe 桌面窗口模式下会自动改用 8766 起的空闲端口）。
 - **exe 双击没弹出窗口 / 想以命令行方式运行**：先确认已安装 Microsoft Edge WebView2 运行时（Windows 11 自带；Windows 10 可装 Evergreen 运行时）且没有被杀毒软件拦截；可用 `sanming-hecan.exe --no-gui --port 8766` 走命令行方式排查；启动失败（内置文件缺失、端口全占、WebView2 不可用等）时会弹系统消息框说明原因。
 - **再次双击没反应**：已有一个实例在跑时，Windows 会把已有窗口提到前台后退出（命名互斥体单实例）；macOS / Linux 是文件锁单实例，重复启动会直接退出、不会新开窗口——不是没启动。

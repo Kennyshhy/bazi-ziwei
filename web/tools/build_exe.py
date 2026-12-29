@@ -28,7 +28,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[2]      # 仓库根（含 web/ 与 skills/）
+SKILL_ROOT = ROOT / "skills" / "sanming-hecan"    # 技能包（scripts/ assets/）
 APP_NAME = "sanming-hecan"
 BUILD_DIR = ROOT / "build" / "pyinstaller"
 DIST_DIR = ROOT / "dist"
@@ -41,7 +42,7 @@ if sys.stdout is not None:
 
 
 def read_version() -> str:
-    text = (ROOT / "scripts" / "sanming.py").read_text(encoding="utf-8")
+    text = (SKILL_ROOT / "scripts" / "sanming.py").read_text(encoding="utf-8")
     m = re.search(r'^VERSION\s*=\s*["\']([^"\']+)', text, re.M)
     return m.group(1) if m else "0.0.0"
 
@@ -98,7 +99,7 @@ def script_hidden_imports() -> list:
     pat = re.compile(r"^\s*(?:import|from)\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
     stdlib = getattr(sys, "stdlib_module_names", None)  # Python 3.10+
     names = set()
-    files = [ROOT / "scripts" / "sanming.py", *sorted((ROOT / "scripts" / "lib").glob("*.py"))]
+    files = [SKILL_ROOT / "scripts" / "sanming.py", *sorted((SKILL_ROOT / "scripts" / "lib").glob("*.py"))]
     for f in files:
         for m in pat.finditer(f.read_text(encoding="utf-8")):
             name = m.group(1)
@@ -114,16 +115,16 @@ def data_args() -> list:
     pairs = [
         (ROOT / "web" / "static", "web/static"),
         (ROOT / "web" / "templates", "web/templates"),
-        (ROOT / "scripts" / "sanming.py", "scripts"),
-        (ROOT / "assets" / "classics", "assets/classics"),
-        (ROOT / "assets" / "calendar", "assets/calendar"),
+        (SKILL_ROOT / "scripts" / "sanming.py", "scripts"),
+        (SKILL_ROOT / "assets" / "classics", "assets/classics"),
+        (SKILL_ROOT / "assets" / "calendar", "assets/calendar"),
     ]
     args = []
     for src, dest in pairs:
         args += ["--add-data", f"{src}{os.pathsep}{dest}"]
     # scripts/lib 的 .py 必须作为源码文件放在解包目录的 scripts/lib 下由 engine.py 加载
     # （它们靠 __file__ 上溯三级找 assets/，不能编译进 PYZ）。
-    for py in sorted((ROOT / "scripts" / "lib").glob("*.py")):
+    for py in sorted((SKILL_ROOT / "scripts" / "lib").glob("*.py")):
         args += ["--add-data", f"{py}{os.pathsep}scripts/lib"]
     return args
 

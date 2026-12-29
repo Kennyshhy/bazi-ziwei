@@ -10,7 +10,7 @@
 - server.api_ai_status / api_ai_prompt / api_interpret / api_ai_test 的端到端联动；
 - supplement 星宿：出生农历优先、紫微安星日回退与晚子时说明。
 
-Run:  python -m unittest discover -s tests -v   (from skill root)
+Run:  python -m unittest discover -s tests -v   (from repo root)
 """
 import contextlib
 import io
@@ -24,8 +24,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
-LIB = ROOT / "scripts" / "lib"
-SCRIPTS = ROOT / "scripts"
+SKILL = ROOT / "skills" / "sanming-hecan"
+LIB = SKILL / "scripts" / "lib"
+SCRIPTS = SKILL / "scripts"
 for _p in (str(WEB), str(LIB), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)

@@ -11,7 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
-for _p in (str(WEB), str(ROOT / "scripts" / "lib"), str(ROOT / "scripts")):
+SKILL = ROOT / "skills" / "sanming-hecan"
+for _p in (str(WEB), str(SKILL / "scripts" / "lib"), str(SKILL / "scripts")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -99,7 +100,7 @@ class ServerWiringTest(unittest.TestCase):
         self.assertIn("端口", buf.getvalue())
 
     def test_paths(self):
-        self.assertEqual(app_paths.repo_root(), ROOT.resolve())
+        self.assertEqual(app_paths.repo_root(), SKILL.resolve())
         self.assertTrue((app_paths.static_dir() / "index.html").is_file())
         self.assertTrue((app_paths.WEB_DIR / "templates").is_dir())
         self.assertFalse(app_paths.FROZEN)

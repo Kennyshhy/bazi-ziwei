@@ -19,9 +19,9 @@ jobs:
         os: [ubuntu-22.04, windows-latest]
         python-version: ["3.9", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -31,10 +31,11 @@ jobs:
   desktop-windows:
     name: windows · 桌面应用打包与冒烟
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
 
@@ -60,7 +61,7 @@ jobs:
               } catch {}
             }
             if (-not $ready) { throw "打包后的服务未就绪" }
-            python web/tools/smoke_api.py http://127.0.0.1:8791
+            python -X utf8 web/tools/smoke_api.py http://127.0.0.1:8791
             if ($LASTEXITCODE -ne 0) { throw "smoke_api.py 未通过" }
           } finally {
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
@@ -69,8 +70,9 @@ jobs:
   desktop-linux:
     name: linux · 桌面应用打包与冒烟
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install system dependencies (GTK3 + WebKit2GTK + PyGObject)
         run: |
@@ -86,6 +88,7 @@ jobs:
       - name: Verify bundle (WebKit2 typelib + absolute desktop entry)
         run: |
           ls -l dist
+          ls -l dist/sanming-hecan/_internal/gi_typelibs 2>/dev/null | head -40 || true
           test -f dist/sanming-hecan/_internal/gi_typelibs/WebKit2-4.1.typelib || \
             test -f dist/sanming-hecan/_internal/gi_typelibs/WebKit2-4.0.typelib
           tar -xzf dist/sanming-hecan-*-linux-x64.tar.gz -C "$RUNNER_TEMP"
@@ -95,24 +98,27 @@ jobs:
 
       - name: Smoke test packaged app (CLI mode)
         run: |
-          xvfb-run -a dist/sanming-hecan/sanming-hecan --no-gui --port 8791 &
+          dist/sanming-hecan/sanming-hecan --no-gui --port 8791 &
           APP_PID=$!
           for i in $(seq 1 40); do
             sleep 0.5
             if curl -fsS http://127.0.0.1:8791/api/health >/dev/null 2>&1; then break; fi
           done
-          python3 web/tools/smoke_api.py http://127.0.0.1:8791
+          python3 -X utf8 web/tools/smoke_api.py http://127.0.0.1:8791
           rc=$?
           kill $APP_PID 2>/dev/null || true
           exit $rc
 
   desktop-macos:
     name: macos · 桌面应用打包与冒烟
-    runs-on: macos-13
+    # macos-13 已于 2025-12 退役（作业会一直排队到 24h 被取消）；
+    # macos-15-intel 是 GitHub 官方的 Intel x64 runner，产物与之前一致（Intel 原生 / Apple Silicon 经 Rosetta 2）。
+    runs-on: macos-15-intel
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
 
@@ -132,7 +138,7 @@ jobs:
             sleep 0.5
             if curl -fsS http://127.0.0.1:8792/api/health >/dev/null 2>&1; then break; fi
           done
-          python web/tools/smoke_api.py http://127.0.0.1:8792
+          python -X utf8 web/tools/smoke_api.py http://127.0.0.1:8792
           rc=$?
           kill $APP_PID 2>/dev/null || true
           exit $rc

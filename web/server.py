@@ -14,10 +14,11 @@ scripts/sanming.py 完成；前端为纯静态资源。
 API_KEY / MODEL / MAX_TOKENS / TIMEOUT 指定的接口）；不配置时可用「提示词包」
 复制给任意 AI 本体。API Key 不写盘、不写日志、不在返回值或错误信息中回显。
 
-技能仓库定位顺序：
+技能目录定位顺序：
 1. 环境变量 SANMING_DIR；
-2. 本文件所在目录的上一级（web/ 位于技能仓库内时的仓库根目录，含 scripts/sanming.py）；
-3. 本文件上一级的 repo/bazi-ziwei（web/ 与技能仓库并列的独立部署布局）。
+2. 仓库内 <仓库>/skills/sanming-hecan/（含 scripts/sanming.py）；
+3. 兼容旧布局：本文件所在目录的上一级（web/ 直接位于技能目录内，含 scripts/sanming.py）；
+4. 本文件上一级的 repo/bazi-ziwei（web/ 与技能仓库并列的独立部署布局）。
 """
 from __future__ import annotations
 
@@ -911,9 +912,9 @@ def main(argv: list[str] | None = None) -> int:
     if not SANMING.exists():
         return _fatal(
             f"找不到技能脚本：{SANMING}\n"
-            "请把 web/ 放在技能仓库内（仓库根目录应有 scripts/sanming.py），\n"
+            "请确认仓库内 skills/sanming-hecan/scripts/sanming.py 存在（技能目录与 web/ 分开存放），\n"
             "或把 https://github.com/Kennyshhy/bazi-ziwei 克隆到 web 的上一级 repo/bazi-ziwei，\n"
-            "或设置环境变量 SANMING_DIR 指向技能仓库根目录。"
+            "或设置环境变量 SANMING_DIR 指向技能目录（含 scripts/sanming.py）。"
         )
     if not (STATIC_DIR / "index.html").exists():
         return _fatal(f"找不到前端文件：{STATIC_DIR / 'index.html'}")
